@@ -10,6 +10,7 @@ import {
   RotateCcw, ShieldCheck, TrendingUp, Upload, X, LayoutGrid,
 } from 'lucide-react';
 import { ChartModal } from './ChartModal';
+import { CommitteesTab, RefundAmountsTab } from './CancellationSubPages';
 import { ChartModalState } from '../types';
 import {
   CancellationFilters, CancellationRecord, DEFAULT_CANCELLATION_FILTERS, PAYMENT_GROUP_COLORS,
@@ -290,6 +291,7 @@ export const CancellationRequestsSection: React.FC<Props> = ({ isLight, isPresen
   const [fileName, setFileName] = useState<string | null>(() => loadLocalCancellations().fileName);
   const [loading, setLoading] = useState(true);
   const [showUpload, setShowUpload] = useState(false);
+  const [subTab, setSubTab] = useState<'committees' | 'refunds' | 'overview'>('overview');
   const [filterOpen, setFilterOpen] = useState(false);
   const [filterSlot, setFilterSlot] = useState<HTMLElement | null>(null);
   const filterWrapRef = useRef<HTMLDivElement>(null);
@@ -972,8 +974,29 @@ export const CancellationRequestsSection: React.FC<Props> = ({ isLight, isPresen
           </div>
         } />
 
+      {/* Sub-pages of Cancellation Requests */}
+      <div className={`flex flex-wrap gap-1.5 p-1.5 rounded-2xl border w-fit max-w-full ${isLight ? 'bg-white border-slate-200' : 'bg-slate-900 border-slate-800'}`}>
+        {([
+          ['committees', 'Committees'],
+          ['refunds', 'Refund Amounts'],
+          ['overview', 'Cancellation Requests 2026'],
+        ] as ['committees' | 'refunds' | 'overview', string][]).map(([id, text]) => (
+          <button
+            key={id}
+            onClick={() => setSubTab(id)}
+            className={`px-4 py-2 rounded-xl text-sm font-bold transition-all cursor-pointer ${
+              subTab === id
+                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
+                : isLight ? 'text-slate-600 hover:bg-slate-100' : 'text-slate-400 hover:text-white hover:bg-slate-800'
+            }`}
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+
       {/* Filters (whole page): icon in the header next to the presentation icon, opens on click */}
-      {filterSlot && createPortal(
+      {filterSlot && subTab !== 'committees' && createPortal(
         <div className="relative" ref={filterWrapRef}>
           <button
             onClick={() => setFilterOpen(o => !o)}
@@ -1046,7 +1069,7 @@ export const CancellationRequestsSection: React.FC<Props> = ({ isLight, isPresen
       )}
 
       {/* Active page filters — shown clearly with the filter value */}
-      {activeFilterCount > 0 && (
+      {activeFilterCount > 0 && subTab !== 'committees' && (
         <div className={`rounded-2xl border px-4 py-3 ${isLight ? 'bg-indigo-50 border-indigo-200' : 'bg-indigo-950/40 border-indigo-500/30'}`}>
           {chipsRow([
             { label: 'Payment method', value: filters.payment, onClear: () => setF('payment')('ALL') },
@@ -1059,6 +1082,7 @@ export const CancellationRequestsSection: React.FC<Props> = ({ isLight, isPresen
         </div>
       )}
 
+      {subTab === 'overview' && (<>
       {/* ------------------------------ KPI cards ------------------------------ */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
         <KpiBox isLight={isLight} title="Count of All Requests" icon={<Hash className="w-3.5 h-3.5" />} accent="from-indigo-500 to-blue-500">
@@ -1137,6 +1161,11 @@ export const CancellationRequestsSection: React.FC<Props> = ({ isLight, isPresen
       <ChartModal modalState={modal} onClose={() => setModal(m => ({ ...m, isOpen: false }))} isLight={isLight}>
         {modal.isOpen && renderChart(modal.chartId, true)}
       </ChartModal>
+
+      </>)}
+
+      {subTab === 'committees' && <CommitteesTab records={records} isLight={isLight} />}
+      {subTab === 'refunds' && <RefundAmountsTab records={filtered} isLight={isLight} />}
 
       {showUpload && <UploadModal onClose={() => setShowUpload(false)} onLoaded={(r, n) => { setRecords(r); setFileName(n); setFilters(DEFAULT_CANCELLATION_FILTERS); }} />}
     </div>

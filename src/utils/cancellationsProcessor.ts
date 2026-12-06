@@ -31,6 +31,9 @@ export interface CancellationRecord {
   exception: string;
   exceptionType: string;
   seller: string; // اسم البائع
+  benefitFees: number; // مقابل الانتفاع
+  adminFees: number; // المصاريف الإدارية
+  visaFees: number; // مصاريف الفيزا 2%
 }
 
 /* ---------------------------------------------------------------------
@@ -186,6 +189,9 @@ const COLUMN_ALIASES: Record<keyof CancellationRecord, string[]> = {
   exception: ['الاستثناء'],
   exceptionType: ['نوع الاستثناء'],
   seller: ['اسم البائع', 'البائع'],
+  benefitFees: ['مقابل الانتفاع'],
+  adminFees: ['المصاريف الإدارية', 'المصاريف الادارية', 'مصاريف إدارية', 'مصاريف ادارية', 'المصاريف الإداريه'],
+  visaFees: ['مصاريف الفيزا 2%', 'مصاريف الفيزا', 'مصاريف فيزا 2%', 'مصاريف فيزا'],
 };
 
 /** Columns the dashboard cannot work without. */
@@ -272,6 +278,9 @@ export function mapRows(rows: Record<string, any>[], sheetName = ''): ParseResul
       exception: clean(get(row, 'exception')),
       exceptionType: clean(get(row, 'exceptionType')),
       seller: clean(get(row, 'seller')),
+      benefitFees: parseNumber(get(row, 'benefitFees')),
+      adminFees: parseNumber(get(row, 'adminFees')),
+      visaFees: parseNumber(get(row, 'visaFees')),
     });
   });
 
@@ -673,7 +682,7 @@ export function requestTimeline(records: CancellationRecord[]) {
 export const PERIOD_BUCKETS = ['< 1 Month', '1 - 3 Months', '3 - 6 Months', '6 - 12 Months', '2 Years', '3 Years', '4+ Years'];
 
 const toDate = (iso: string): Date | null => {
-  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const m = (iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
 };
 
@@ -1031,4 +1040,192 @@ export function sellerDistribution(records: CancellationRecord[]): SellerStat[] 
     const spellings = Array.from(g.spellings).sort((a, b) => b[1] - a[1]);
     return { name: spellings[0][0], variants: spellings.map(x => x[0]), count: g.count, amount: g.amount };
   });
+}
+
+/* ---------------------------------------------------------------------
+ *  Committees page  (رقم اللجنة e.g. "لجنة رقم 1 (2026)")
+ * ------------------------------------------------------------------- */
+
+export function parseCommittee(raw: string): { no: number | null; year: string } {
+  const t = toLatinDigits(clean(raw));
+  let year = '';
+  let rest = t;
+  const ym = t.match(/\(\s*(\d{4})\s*\)/) || t.match(/\b(20\d{2})\b/);
+  if (ym) {
+    year = ym[1];
+    rest = t.replace(ym[0], ' ');
+  }
+  const nm = rest.match(/\d+/);
+  return { no: nm ? parseInt(nm[0], 10) : null, year };
+}
+
+/** Year of the committee number, e.g. "لجنة رقم 1 (2026)" -> "2026" ('' when there is no committee number). */
+export const committeeYearOf = (r: CancellationRecord): string => (r.committeeNo ? parseCommittee(r.committeeNo).year : '');
+
+/** Difference between two dates as calendar months + days. */
+export function monthsDaysBetween(fromIso: string, toIso: string): { months: number; days: number } | null {
+  const a = toDate(fromIso);
+  const b = toDate(toIso);
+  if (!a || !b) return null;
+  let months = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
+  let days = b.getDate() - a.getDate();
+  if (days < 0) {
+    months -= 1;
+    days += new Date(b.getFullYear(), b.getMonth(), 0).getDate();
+  }
+  return { months, days };
+}
+
+export function formatMonthsDays(d: { months: number; days: number } | null): string {
+  if (!d) return '';
+  const m = d.months > 0 ? `${d.months} ${d.months === 1 ? 'month' : 'months'}` : '';
+  const dd = d.days > 0 ? `${d.days} ${d.days === 1 ? 'day' : 'days'}` : '';
+  return [m, dd].filter(Boolean).join(' ') || '0 days';
+}
+
+export interface CommitteeRow {
+  key: string;
+  no: number | null;
+  label: string; // committee number as written in the sheet
+  date: string; // YYYY-MM-DD ('' if unknown)
+  requests: number;
+  period: string; // "2 months 5 days" ('' for the first committee of the year)
+}
+export interface CommitteeYear {
+  year: string;
+  committees: CommitteeRow[];
+  requests: number;
+}
+export interface CommitteeStats {
+  years: CommitteeYear[]; // newest year first
+  allYears: string[];
+  committeesCount: number;
+  requestsCount: number;
+  average: number;
+}
+
+const modeOf = (m: Map<string, number>): string =>
+  Array.from(m).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+
+export function committeeStats(records: CancellationRecord[], yearFilter: string): CommitteeStats {
+  const groups = new Map<string, { no: number | null; year: string; labels: Map<string, number>; dates: Map<string, number>; requests: number }>();
+  records.forEach(r => {
+    if (!r.committeeNo) return;
+    const { no, year } = parseCommittee(r.committeeNo);
+    const key = `${year || '?'}|${no ?? r.committeeNo}`;
+    const g = groups.get(key) || { no, year, labels: new Map<string, number>(), dates: new Map<string, number>(), requests: 0 };
+    g.labels.set(r.committeeNo, (g.labels.get(r.committeeNo) || 0) + 1);
+    if (r.approvalDate) g.dates.set(r.approvalDate, (g.dates.get(r.approvalDate) || 0) + 1);
+    g.requests += 1;
+    groups.set(key, g);
+  });
+
+  const allYears = Array.from(new Set(Array.from(groups.values()).map(g => g.year || 'Unknown'))).sort();
+  const byYear = new Map<string, CommitteeRow[]>();
+  groups.forEach((g, key) => {
+    const y = g.year || 'Unknown';
+    if (yearFilter !== 'ALL' && y !== yearFilter) return;
+    const rows = byYear.get(y) || [];
+    rows.push({ key, no: g.no, label: modeOf(g.labels), date: modeOf(g.dates), requests: g.requests, period: '' });
+    byYear.set(y, rows);
+  });
+
+  const years: CommitteeYear[] = Array.from(byYear, ([year, rows]) => {
+    rows.sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || (a.no ?? 0) - (b.no ?? 0));
+    rows.forEach((row, i) => {
+      // the first committee of every year has no period
+      row.period = i === 0 ? '' : formatMonthsDays(monthsDaysBetween(rows[i - 1].date, row.date));
+    });
+    return { year, committees: rows, requests: rows.reduce((s, r) => s + r.requests, 0) };
+  }).sort((a, b) => b.year.localeCompare(a.year));
+
+  const committeesCount = years.reduce((s, y) => s + y.committees.length, 0);
+  const requestsCount = years.reduce((s, y) => s + y.requests, 0);
+  return { years, allYears, committeesCount, requestsCount, average: committeesCount ? requestsCount / committeesCount : 0 };
+}
+
+/* ---------------------------------------------------------------------
+ *  Refund Amounts page
+ * ------------------------------------------------------------------- */
+
+export type DurationGroup = 'Less Month' | 'Less 3 Months' | 'Over 3 Months';
+export const DURATION_GROUPS: DurationGroup[] = ['Less Month', 'Less 3 Months', 'Over 3 Months'];
+
+/** Group of a request from the sheet's تصنيف فترة الاشتراك (falls back to the tenure dates when the text is not understood). */
+export function durationGroup(r: CancellationRecord): DurationGroup | '' {
+  const t = toLatinDigits(clean(r.periodClass)).toLowerCase().replace(/\u0640/g, '');
+  if (t) {
+    let nums = (t.match(/\d+/g) || []).map(Number);
+    if (nums.length === 0) {
+      if (/شهرين|شهران/.test(t)) nums = [2];
+      else if (/ثلاث|تلات/.test(t)) nums = [3];
+    }
+    const hasDay = /يوم|ايام|أيام|day/.test(t);
+    const hasMonth = /شهر|اشهر|أشهر|شهور|month/.test(t);
+    const hasYear = /سنة|سنه|سنين|سنوات|سنتين|سنتان|عام|اعوام|أعوام|year/.test(t);
+    const less = /اقل|أقل|less|under|below|</.test(t);
+    const hi = nums.length ? Math.max(...nums) : null;
+    if (hasYear) return 'Over 3 Months';
+    if (hasMonth) {
+      if (hi === null) return less ? 'Less Month' : 'Less 3 Months';
+      if (nums.length >= 2) return hi <= 1 ? 'Less Month' : hi <= 3 ? 'Less 3 Months' : 'Over 3 Months';
+      if (less) return hi <= 1 ? 'Less Month' : hi <= 3 ? 'Less 3 Months' : 'Over 3 Months';
+      return hi < 3 ? 'Less 3 Months' : 'Over 3 Months';
+    }
+    if (hasDay && hi !== null) return hi <= 30 ? 'Less Month' : hi < 90 ? 'Less 3 Months' : 'Over 3 Months';
+  }
+  const m = tenureMonths(r);
+  if (m === null) return '';
+  return m < 1 ? 'Less Month' : m < 3 ? 'Less 3 Months' : 'Over 3 Months';
+}
+
+export interface AmountBox {
+  amount: number;
+  count: number;
+}
+export interface RefundAmountsStats {
+  durationCounts: Record<DurationGroup, number>;
+  unclassified: number;
+  refund: AmountBox; // مبلغ الاسترداد (same rule as the main page)
+  benefit: AmountBox; // مقابل الانتفاع
+  admin: AmountBox; // المصاريف الإدارية
+  visa: AmountBox; // مصاريف الفيزا 2%
+  international: { currency: string; amount: number; count: number }[]; // International memberships, per currency
+  hasFeeColumns: boolean;
+}
+
+export function refundAmountsStats(records: CancellationRecord[], group: DurationGroup | 'ALL'): RefundAmountsStats {
+  const durationCounts: Record<DurationGroup, number> = { 'Less Month': 0, 'Less 3 Months': 0, 'Over 3 Months': 0 };
+  let unclassified = 0;
+  records.forEach(r => {
+    const g = durationGroup(r);
+    if (g) durationCounts[g] += 1;
+    else unclassified += 1;
+  });
+  const scoped = group === 'ALL' ? records : records.filter(r => durationGroup(r) === group);
+  const qualifying = scoped.filter(r => isRefundStatus(r.status) && !isWdi(r));
+  const sum = (pick: (r: CancellationRecord) => number): AmountBox => ({
+    amount: qualifying.reduce((s, r) => s + pick(r), 0),
+    count: qualifying.filter(r => pick(r) > 0).length,
+  });
+  // International memberships (same statuses), shown in their own currency
+  const intl = new Map<string, { amount: number; count: number }>();
+  scoped.forEach(r => {
+    if (!isWdi(r) || !isRefundStatus(r.status)) return;
+    const cur = normalizeCurrency(r.currency) || 'SAR';
+    const e = intl.get(cur) || { amount: 0, count: 0 };
+    e.amount += refundSum(r);
+    e.count += 1;
+    intl.set(cur, e);
+  });
+  return {
+    durationCounts,
+    unclassified,
+    refund: { amount: qualifying.reduce((s, r) => s + refundSum(r), 0), count: qualifying.length },
+    benefit: sum(r => r.benefitFees || 0),
+    admin: sum(r => r.adminFees || 0),
+    visa: sum(r => r.visaFees || 0),
+    international: Array.from(intl, ([currency, v]) => ({ currency, ...v })).sort((a, b) => b.amount - a.amount),
+    hasFeeColumns: records.some(r => r.benefitFees || r.adminFees || r.visaFees),
+  };
 }
