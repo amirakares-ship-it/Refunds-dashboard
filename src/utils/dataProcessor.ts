@@ -1,4 +1,5 @@
 import { RefundRecord, DashboardFilters, ManualInputs } from '../types';
+import { getCompanies, getFundsCompanies, getCompanyColor, companyAmountKey, companyCountKey, normalizeCompanyName, BASE_COMPANIES } from './companies';
 
 export const MONTH_SHORT_NAMES = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -490,25 +491,20 @@ export function calculateCompanyPie(records: RefundRecord[]) {
 
   const totalAmt = validRecords.reduce((sum, r) => sum + r.amount, 0);
 
-  const COLORS: Record<string, string> = {
-    Ollin: '#2563eb',
-    Premium: '#ec4899',
-    Aman: '#10b981',
-    Contact: '#f59e0b',
-  };
-
-  return Object.entries(companyMap).map(([comp, data], i) => ({
+  return Object.entries(companyMap).map(([comp, data]) => ({
     name: comp,
     amount: data.amount,
     count: data.count,
     percentage: totalAmt > 0 ? (data.amount / totalAmt) * 100 : 0,
-    fill: COLORS[comp] || ['#8b5cf6', '#6366f1', '#14b8a6', '#f43f5e'][i % 4],
+    fill: getCompanyColor(comp),
   }));
 }
 
 // 5. Timeline Chart (Calculated from Action Date, strictly Cancelled & Cheque pending, excluding Reactive)
 export function calculateCompanyTimeline(records: RefundRecord[]) {
-  const monthMap: Record<string, { monthIndex: number; Ollin: number; Premium: number; Aman: number; Contact: number; Total: number }> = {};
+  // every company found in the data (Fast track, ...) gets its own series
+  const companies = getCompanies(records.map(r => r.company));
+  const monthMap: Record<string, { monthIndex: number; Total: number; [company: string]: number }> = {};
   const validRecords = records.filter(r => {
     if (r.reactive) return false;
     const s = (r.status || '').toLowerCase();
@@ -525,10 +521,11 @@ export function calculateCompanyTimeline(records: RefundRecord[]) {
     const monthIdx = parsed ? parsed.monthIndex : (MONTH_SHORT_NAMES.indexOf(m as any) + 1 || 99);
 
     if (!monthMap[m]) {
-      monthMap[m] = { monthIndex: monthIdx, Ollin: 0, Premium: 0, Aman: 0, Contact: 0, Total: 0 };
+      monthMap[m] = { monthIndex: monthIdx, Total: 0 };
+      companies.forEach(c => { monthMap[m][c] = 0; });
     }
     const comp = r.company;
-    if (comp === 'Ollin' || comp === 'Premium' || comp === 'Aman' || comp === 'Contact') {
+    if (comp in monthMap[m] && comp !== 'Total' && comp !== 'monthIndex') {
       monthMap[m][comp] += r.amount;
     }
     monthMap[m].Total += r.amount;
@@ -541,31 +538,28 @@ export function calculateCompanyTimeline(records: RefundRecord[]) {
     return idxA - idxB;
   });
 
-  return sortedMonths.map(m => ({
-    month: m,
-    Ollin: monthMap[m].Ollin || 0,
-    Premium: monthMap[m].Premium || 0,
-    Aman: monthMap[m].Aman || 0,
-    Contact: monthMap[m].Contact || 0,
-    Total: monthMap[m].Total || 0,
-  }));
+  return sortedMonths.map(m => {
+    const row: Record<string, any> = { month: m };
+    companies.forEach(c => { row[c] = monthMap[m][c] || 0; });
+    row.Total = monthMap[m].Total || 0;
+    return row as { month: string; Total: number; [company: string]: any };
+  });
 }
 
 // 6. Waterfall Chart (Acceptance Year, strictly Cancelled & Cheque pending, excluding Reactive)
 export function calculateAcceptanceYearWaterfall(records: RefundRecord[]) {
+  const companies = getCompanies(records.map(r => r.company));
   const baseYears = [2021, 2022, 2023, 2024, 2025, 2026];
   const yearMap: Record<number, Record<string, { amount: number; count: number }>> = {};
+  const emptyYear = () => {
+    const y: Record<string, { amount: number; count: number }> = {};
+    companies.forEach(c => { y[c] = { amount: 0, count: 0 }; });
+    y.Total = { amount: 0, count: 0 };
+    return y;
+  };
 
   // Ensure base years 2021 through 2026 are initialized
-  baseYears.forEach(yr => {
-    yearMap[yr] = {
-      Ollin: { amount: 0, count: 0 },
-      Premium: { amount: 0, count: 0 },
-      Aman: { amount: 0, count: 0 },
-      Contact: { amount: 0, count: 0 },
-      Total: { amount: 0, count: 0 },
-    };
-  });
+  baseYears.forEach(yr => { yearMap[yr] = emptyYear(); });
 
   const validRecords = records.filter(r => {
     if (r.reactive) return false;
@@ -581,17 +575,9 @@ export function calculateAcceptanceYearWaterfall(records: RefundRecord[]) {
     }
     if (!yr) yr = 2025;
 
-    if (!yearMap[yr]) {
-      yearMap[yr] = {
-        Ollin: { amount: 0, count: 0 },
-        Premium: { amount: 0, count: 0 },
-        Aman: { amount: 0, count: 0 },
-        Contact: { amount: 0, count: 0 },
-        Total: { amount: 0, count: 0 },
-      };
-    }
+    if (!yearMap[yr]) yearMap[yr] = emptyYear();
     const comp = r.company;
-    if (yearMap[yr][comp]) {
+    if (yearMap[yr][comp] && comp !== 'Total') {
       yearMap[yr][comp].amount += r.amount;
       yearMap[yr][comp].count += 1;
     }
@@ -609,21 +595,17 @@ export function calculateAcceptanceYearWaterfall(records: RefundRecord[]) {
     const percentage = grandTotalAmount > 0 ? (totalAmt / grandTotalAmount) * 100 : 0;
     const countPercentage = grandTotalCount > 0 ? (totalCnt / grandTotalCount) * 100 : 0;
 
-    return {
-      year: String(year),
-      OllinAmount: yearMap[year].Ollin?.amount || 0,
-      OllinCount: yearMap[year].Ollin?.count || 0,
-      PremiumAmount: yearMap[year].Premium?.amount || 0,
-      PremiumCount: yearMap[year].Premium?.count || 0,
-      AmanAmount: yearMap[year].Aman?.amount || 0,
-      AmanCount: yearMap[year].Aman?.count || 0,
-      ContactAmount: yearMap[year].Contact?.amount || 0,
-      ContactCount: yearMap[year].Contact?.count || 0,
-      TotalAmount: totalAmt,
-      TotalCount: totalCnt,
-      percentage,
-      countPercentage,
-    };
+    // OllinAmount, OllinCount, PremiumAmount, ... one pair per company found in the data
+    const row: Record<string, any> = { year: String(year) };
+    companies.forEach(c => {
+      row[companyAmountKey(c)] = yearMap[year][c]?.amount || 0;
+      row[companyCountKey(c)] = yearMap[year][c]?.count || 0;
+    });
+    row.TotalAmount = totalAmt;
+    row.TotalCount = totalCnt;
+    row.percentage = percentage;
+    row.countPercentage = countPercentage;
+    return row as { year: string; TotalAmount: number; TotalCount: number; percentage: number; countPercentage: number; [key: string]: any };
   });
 }
 
@@ -658,8 +640,8 @@ export function calculateFundsVsRefundsTable(
   customCompanies?: string[]
 ): FundsVsRefundsRow[] {
   const fullMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'July', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  // Default funds companies (Contact excluded by default from charts)
-  const allFundsCompanies = customCompanies && customCompanies.length > 0 ? customCompanies : ['Ollin', 'Premium', 'Aman'];
+  // Default funds companies: every company except the ones excluded from Funds (Contact), including new ones
+  const allFundsCompanies = customCompanies && customCompanies.length > 0 ? customCompanies : getFundsCompanies(records.map(r => r.company));
   const companies = selectedCompany === 'ALL' 
     ? allFundsCompanies 
     : (allFundsCompanies.includes(selectedCompany) ? [selectedCompany] : [selectedCompany]);
@@ -740,8 +722,8 @@ export function calculateCompanyMonthlyMatrix(
   typeFilter: 'ALL' | 'default' | 'Request' = 'ALL'
 ): CompanyMonthlyMatrixData {
   const fullMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  // Contact removed from Funds page
-  const allFundsCompanies = ['Ollin', 'Premium', 'Aman'];
+  // Funds page companies: every company except the excluded ones (Contact), including new ones
+  const allFundsCompanies = getFundsCompanies(records.map(r => r.company));
   const companiesToInclude = selectedCompany === 'ALL' 
     ? allFundsCompanies 
     : (allFundsCompanies.includes(selectedCompany) ? [selectedCompany] : [selectedCompany]);
@@ -795,7 +777,7 @@ export function calculateCompanyMonthlyMatrix(
       if (selectedCompany !== 'ALL') {
         if (r.company.toLowerCase() !== selectedCompany.toLowerCase()) return false;
       } else {
-        // If ALL, only include the Funds companies (Ollin, Premium, Aman)
+        // If ALL, only include the Funds companies
         if (!allFundsCompanies.some(c => c.toLowerCase() === r.company.toLowerCase())) return false;
       }
       const aDate = r.actionDate || r.requestDate || r.requestMonth || '';
@@ -980,6 +962,9 @@ export interface TenureClusterResult {
   premiumAmount: number;
   amanAmount: number;
   contactAmount: number;
+  /** Count / amount for EVERY company found in the data (includes the four above and e.g. Fast track) */
+  companyCounts: Record<string, number>;
+  companyAmounts: Record<string, number>;
   totalCount: number;
   totalAmount: number;
   percentageCount: number;
@@ -1072,6 +1057,9 @@ export function calculateTenureDistribution(
     let prAmt = 0;
     let amAmt = 0;
     let ctAmt = 0;
+    const companyCounts: Record<string, number> = {};
+    const companyAmounts: Record<string, number> = {};
+    getCompanies(records.map(r => r.company)).forEach(c => { companyCounts[c] = 0; companyAmounts[c] = 0; });
 
     let clusterTotalAmt = 0;
 
@@ -1089,18 +1077,31 @@ export function calculateTenureDistribution(
       }
 
       const comp = (r.company || '').trim().toLowerCase();
+      let bucket = '';
       if (comp.includes('ollin')) {
         olCount++;
         olAmt += amt;
+        bucket = 'Ollin';
       } else if (comp.includes('premium')) {
         prCount++;
         prAmt += amt;
+        bucket = 'Premium';
       } else if (comp.includes('aman')) {
         amCount++;
         amAmt += amt;
+        bucket = 'Aman';
       } else if (comp.includes('contact')) {
         ctCount++;
         ctAmt += amt;
+        bucket = 'Contact';
+      } else {
+        // any other company (Fast track, ...) is counted under its own name
+        const cn = normalizeCompanyName(r.company);
+        if (cn && !BASE_COMPANIES.includes(cn) && cn.toLowerCase() !== 'unknown') bucket = cn;
+      }
+      if (bucket) {
+        companyCounts[bucket] = (companyCounts[bucket] || 0) + 1;
+        companyAmounts[bucket] = (companyAmounts[bucket] || 0) + amt;
       }
     });
 
@@ -1127,6 +1128,8 @@ export function calculateTenureDistribution(
       premiumAmount: prAmt,
       amanAmount: amAmt,
       contactAmount: ctAmt,
+      companyCounts,
+      companyAmounts,
       totalCount: clusterTotalCount,
       totalAmount: clusterTotalAmt,
       percentageCount,

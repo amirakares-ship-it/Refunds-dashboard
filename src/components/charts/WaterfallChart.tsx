@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { RefundRecord } from '../../types';
 import { calculateAcceptanceYearWaterfall, parseMonthAndYear, MONTH_SHORT_NAMES } from '../../utils/dataProcessor';
+import { getCompanies, getCompanyColor, companyTone, companyAmountKey, companyCountKey } from '../../utils/companies';
 import { Maximize2, Layers, Table as TableIcon, BarChart2, Calendar, Filter, RotateCcw, X } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend, CartesianGrid, LabelList } from 'recharts';
 
@@ -124,35 +125,25 @@ export const WaterfallChart: React.FC<WaterfallChartProps> = ({
     }));
   }, [rawWaterfallData]);
 
+  // Every company found in the data (Ollin, Premium, Aman, Contact, Fast track, ...)
+  const companies = useMemo(() => getCompanies(records.map(r => r.company)), [records]);
+
   // Calculate Grand Totals for the summary row
   const totals = useMemo(() => {
-    return waterfallData.reduce(
-      (acc, item) => ({
-        ollinAmount: acc.ollinAmount + item.OllinAmount,
-        ollinCount: acc.ollinCount + item.OllinCount,
-        premiumAmount: acc.premiumAmount + item.PremiumAmount,
-        premiumCount: acc.premiumCount + item.PremiumCount,
-        amanAmount: acc.amanAmount + item.AmanAmount,
-        amanCount: acc.amanCount + item.AmanCount,
-        contactAmount: acc.contactAmount + item.ContactAmount,
-        contactCount: acc.contactCount + item.ContactCount,
-        totalAmount: acc.totalAmount + item.TotalAmount,
-        totalCount: acc.totalCount + item.TotalCount,
-      }),
-      {
-        ollinAmount: 0,
-        ollinCount: 0,
-        premiumAmount: 0,
-        premiumCount: 0,
-        amanAmount: 0,
-        amanCount: 0,
-        contactAmount: 0,
-        contactCount: 0,
-        totalAmount: 0,
-        totalCount: 0,
-      }
-    );
-  }, [waterfallData]);
+    const perCompany: Record<string, { amount: number; count: number }> = {};
+    companies.forEach(c => { perCompany[c] = { amount: 0, count: 0 }; });
+    let totalAmount = 0;
+    let totalCount = 0;
+    waterfallData.forEach((item: any) => {
+      companies.forEach(c => {
+        perCompany[c].amount += item[companyAmountKey(c)] || 0;
+        perCompany[c].count += item[companyCountKey(c)] || 0;
+      });
+      totalAmount += item.TotalAmount;
+      totalCount += item.TotalCount;
+    });
+    return { perCompany, totalAmount, totalCount };
+  }, [waterfallData, companies]);
 
   // Adjusted chart height: smaller in fullscreen to fit completely on-screen without requiring scrolling
   const chartHeightClass = isFullscreen ? 'h-[320px] sm:h-[350px] md:h-[380px]' : 'h-64 sm:h-72';
@@ -399,18 +390,10 @@ export const WaterfallChart: React.FC<WaterfallChartProps> = ({
                     const numVal = Number(val);
                     const yearData = item.payload;
                     if (metric === 'amount') {
-                      let countVal = 0;
-                      if (name === 'Ollin') countVal = yearData.OllinCount;
-                      else if (name === 'Premium') countVal = yearData.PremiumCount;
-                      else if (name === 'Aman') countVal = yearData.AmanCount;
-                      else if (name === 'Contact') countVal = yearData.ContactCount;
+                      const countVal = yearData[companyCountKey(String(name))] ?? 0;
                       return [`${formatNum(numVal)} (${countVal})`, name];
                     } else {
-                      let amtVal = 0;
-                      if (name === 'Ollin') amtVal = yearData.OllinAmount;
-                      else if (name === 'Premium') amtVal = yearData.PremiumAmount;
-                      else if (name === 'Aman') amtVal = yearData.AmanAmount;
-                      else if (name === 'Contact') amtVal = yearData.ContactAmount;
+                      const amtVal = yearData[companyAmountKey(String(name))] ?? 0;
                       return [`${numVal} (${formatNum(amtVal, true)})`, name];
                     }
                   }}
@@ -420,18 +403,18 @@ export const WaterfallChart: React.FC<WaterfallChartProps> = ({
                   verticalAlign="top"
                   height={32}
                   wrapperStyle={{ color: isLight ? '#334155' : '#cbd5e1', fontSize: '11px' }}
-                  payload={[
-                    { value: 'Ollin', type: 'rect', color: '#2563eb' },
-                    { value: 'Premium', type: 'rect', color: '#ec4899' },
-                    { value: 'Aman', type: 'rect', color: '#10b981' },
-                    { value: 'Contact', type: 'rect', color: '#f59e0b' },
-                  ]}
+                  payload={companies.map(c => ({ value: c, type: 'rect' as const, color: getCompanyColor(c) }))}
                 />
 
-                <Bar dataKey={metric === 'amount' ? 'OllinAmount' : 'OllinCount'} name="Ollin" stackId="a" fill="#2563eb" />
-                <Bar dataKey={metric === 'amount' ? 'PremiumAmount' : 'PremiumCount'} name="Premium" stackId="a" fill="#ec4899" />
-                <Bar dataKey={metric === 'amount' ? 'AmanAmount' : 'AmanCount'} name="Aman" stackId="a" fill="#10b981" />
-                <Bar dataKey={metric === 'amount' ? 'ContactAmount' : 'ContactCount'} name="Contact" stackId="a" fill="#f59e0b" />
+                {companies.map(c => (
+                  <Bar
+                    key={c}
+                    dataKey={metric === 'amount' ? companyAmountKey(c) : companyCountKey(c)}
+                    name={c}
+                    stackId="a"
+                    fill={getCompanyColor(c)}
+                  />
+                ))}
 
                 {/* Guaranteed Top Marker Bar ensuring numbers are rendered on 2026 and every year bar without fail */}
                 <Bar dataKey="_topMarker" name="_topMarker" stackId="a" fill="transparent" isAnimationActive={false}>
@@ -463,10 +446,10 @@ export const WaterfallChart: React.FC<WaterfallChartProps> = ({
               <thead className="sticky top-0 z-10 shadow-sm">
                 <tr className={`${isLight ? 'bg-slate-800 text-white' : 'bg-slate-950 text-slate-100'} border-b-2 border-slate-700 font-bold text-xs sm:text-sm`}>
                   <th className="py-3.5 px-3 text-center whitespace-nowrap tracking-wide text-slate-100">Row Labels</th>
-                  <th className={`py-3.5 px-3 text-center whitespace-nowrap ${isLight ? 'text-blue-300' : 'text-blue-400'}`}>Ollin</th>
-                  <th className={`py-3.5 px-3 text-center whitespace-nowrap ${isLight ? 'text-pink-300' : 'text-pink-400'}`}>Premium</th>
-                  <th className={`py-3.5 px-3 text-center whitespace-nowrap ${isLight ? 'text-emerald-300' : 'text-emerald-400'}`}>Aman</th>
-                  <th className={`py-3.5 px-3 text-center whitespace-nowrap ${isLight ? 'text-amber-300' : 'text-amber-400'}`}>Contact</th>
+                  {companies.map(c => {
+                    const t = companyTone(c, 'head', isLight);
+                    return <th key={c} className={`py-3.5 px-3 text-center whitespace-nowrap ${t.className}`} style={t.style}>{c}</th>;
+                  })}
                   <th className={`py-3.5 px-3 text-center font-black whitespace-nowrap ${isLight ? 'text-indigo-300' : 'text-indigo-300'}`}>Total (#)</th>
                   <th className="py-3.5 px-3 text-center font-black text-white whitespace-nowrap">Amount</th>
                   <th className="py-3.5 px-3 text-center font-black text-amber-300 whitespace-nowrap">% percentage</th>
@@ -502,25 +485,14 @@ export const WaterfallChart: React.FC<WaterfallChartProps> = ({
                         </div>
                       </td>
 
-                      {/* Ollin (Count) */}
-                      <td className="py-2.5 px-3 text-center tabular-nums text-blue-600 dark:text-blue-400 font-semibold">
-                        {formatNum(row.OllinCount)}
-                      </td>
-
-                      {/* Premium (Count) */}
-                      <td className="py-2.5 px-3 text-center tabular-nums text-pink-600 dark:text-pink-400 font-semibold">
-                        {formatNum(row.PremiumCount)}
-                      </td>
-
-                      {/* Aman (Count) */}
-                      <td className="py-2.5 px-3 text-center tabular-nums text-emerald-600 dark:text-emerald-400 font-semibold">
-                        {formatNum(row.AmanCount)}
-                      </td>
-
-                      {/* Contact (Count) */}
-                      <td className="py-2.5 px-3 text-center tabular-nums text-amber-600 dark:text-amber-400 font-semibold">
-                        {formatNum(row.ContactCount)}
-                      </td>
+                      {companies.map(c => {
+                        const t = companyTone(c, 'cell');
+                        return (
+                          <td key={c} className={`py-2.5 px-3 text-center tabular-nums font-semibold ${t.className}`} style={t.style}>
+                            {formatNum((row as any)[companyCountKey(c)])}
+                          </td>
+                        );
+                      })}
 
                       {/* Total (Count of Cases) */}
                       <td className="py-2.5 px-3 text-center tabular-nums font-black text-indigo-600 dark:text-indigo-400">
@@ -556,21 +528,14 @@ export const WaterfallChart: React.FC<WaterfallChartProps> = ({
                     Total
                   </td>
 
-                  <td className="py-3.5 px-3 text-center tabular-nums font-black text-blue-300">
-                    {formatNum(totals.ollinCount)}
-                  </td>
-
-                  <td className="py-3.5 px-3 text-center tabular-nums font-black text-pink-300">
-                    {formatNum(totals.premiumCount)}
-                  </td>
-
-                  <td className="py-3.5 px-3 text-center tabular-nums font-black text-emerald-300">
-                    {formatNum(totals.amanCount)}
-                  </td>
-
-                  <td className="py-3.5 px-3 text-center tabular-nums font-black text-amber-300">
-                    {formatNum(totals.contactCount)}
-                  </td>
+                  {companies.map(c => {
+                    const t = companyTone(c, 'foot');
+                    return (
+                      <td key={c} className={`py-3.5 px-3 text-center tabular-nums font-black ${t.className}`} style={t.style}>
+                        {formatNum(totals.perCompany[c]?.count || 0)}
+                      </td>
+                    );
+                  })}
 
                   <td className="py-3.5 px-3 text-center tabular-nums font-black text-indigo-300">
                     {formatNum(totals.totalCount)}

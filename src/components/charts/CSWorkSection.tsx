@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { getCompanyColor, BASE_COMPANIES, getCompanies } from '../../utils/companies';
 import { RefundRecord } from '../../types';
 import { formatEGP, formatEGPFull, formatTableAmount, formatTableAmountFull } from '../../utils/dataProcessor';
 import { Headphones, PhoneCall, PhoneOff, UserCheck, RotateCcw, AlertCircle, Building2, Filter, PieChart as PieChartIcon, FileSpreadsheet, CheckCircle2, XCircle, Maximize2 } from 'lucide-react';
@@ -228,7 +229,7 @@ export const CSWorkSection: React.FC<CSWorkSectionProps> = ({ records, onExpandC
   // DONUT CHART & COMPANY METRICS TABLE
   // -------------------------------------------------------------
   const companyMetrics = useMemo(() => {
-    const knownComps: string[] = ['Ollin', 'Premium', 'Aman', 'Contact'];
+    const knownComps: string[] = BASE_COMPANIES;
     const extraComps: string[] = Array.from(new Set(defaultRecords.map(r => r.company).filter(Boolean) as string[]))
       .filter((c: string) => !knownComps.some(k => k.toLowerCase() === c.toLowerCase()));
     const compList: string[] = [...knownComps, ...extraComps];
@@ -275,19 +276,12 @@ export const CSWorkSection: React.FC<CSWorkSectionProps> = ({ records, onExpandC
   }, [defaultRecords, totalAmount, reachedCount]);
 
   const companyPieData = useMemo(() => {
-    const COLORS: Record<string, string> = {
-      Ollin: '#2563eb',
-      Premium: '#ec4899',
-      Aman: '#10b981',
-      Contact: '#f59e0b',
-    };
-
     return companyMetrics.items.map(item => ({
       name: item.company,
       value: item.amount,
       count: item.count,
       percentage: item.percentageOfTotal,
-      color: COLORS[item.company] || '#8b5cf6',
+      color: getCompanyColor(item.company),
     }));
   }, [companyMetrics]);
 
@@ -521,6 +515,7 @@ export const CSWorkSection: React.FC<CSWorkSectionProps> = ({ records, onExpandC
               <option value="Premium">Premium</option>
               <option value="Aman">Aman</option>
               <option value="Contact">Contact</option>
+                {getCompanies().filter(c => !BASE_COMPANIES.includes(c)).map(c => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
         </div>
@@ -1044,6 +1039,7 @@ export const CSWorkSection: React.FC<CSWorkSectionProps> = ({ records, onExpandC
                 <option value="Premium">Premium</option>
                 <option value="Aman">Aman</option>
                 <option value="Contact">Contact</option>
+                {getCompanies().filter(c => !BASE_COMPANIES.includes(c)).map(c => <option key={c} value={c}>{c}</option>)}
               </select>
             </div>
             {onExpandChart && (

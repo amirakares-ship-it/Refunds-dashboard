@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { getCompanies, BASE_COMPANIES } from '../utils/companies';
 import { 
   Building2, 
   Calendar, 
@@ -277,6 +278,7 @@ export const Header: React.FC<HeaderProps> = ({
                         <option value="Premium" className="bg-slate-900 text-cyan-400 font-bold">Premium</option>
                         <option value="Aman" className="bg-slate-900 text-amber-400 font-bold">Aman</option>
                         <option value="Contact" className="bg-slate-900 text-purple-400 font-bold">Contact</option>
+                        {getCompanies().filter(c => !BASE_COMPANIES.includes(c)).map(c => <option key={c} value={c} className="bg-slate-900 text-sky-400 font-bold">{c}</option>)}
                       </select>
                     </div>
 

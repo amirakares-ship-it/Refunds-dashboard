@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { getCompanies, BASE_COMPANIES } from '../utils/companies';
 import { RefundRecord, DashboardCustomization, ChartConfig, KpiCardConfig } from '../types';
 import { saveBaselineRecords } from '../data/seedDataset';
 import { 
@@ -1042,6 +1043,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             <option value="Premium" className="bg-slate-900">Premium</option>
                             <option value="Aman" className="bg-slate-900">Aman</option>
                             <option value="Contact" className="bg-slate-900">Contact</option>
+                  {getCompanies().filter(c => !BASE_COMPANIES.includes(c)).map(c => <option key={c} value={c} className="bg-slate-900">{c}</option>)}
                           </select>
                         </td>
                         <td className="p-2">
@@ -1292,6 +1294,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <option value="Premium" className="bg-slate-900">Premium</option>
                   <option value="Aman" className="bg-slate-900">Aman</option>
                   <option value="Contact" className="bg-slate-900">Contact</option>
+                  {getCompanies().filter(c => !BASE_COMPANIES.includes(c)).map(c => <option key={c} value={c} className="bg-slate-900">{c}</option>)}
                 </select>
               </div>
 

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { getFundsCompanies } from '../../utils/companies';
 import { RefundRecord, ManualInputs } from '../../types';
 import { calculateFundsVsRefundsTable, formatEGP, formatEGPFull } from '../../utils/dataProcessor';
 import { Landmark, Maximize2, Wallet, BarChart3, PieChart as PieIcon, TrendingUp, Filter, Building2 } from 'lucide-react';
@@ -45,8 +46,8 @@ export const FundsSection: React.FC<FundsSectionProps> = ({
   isLight = false,
   standaloneChartId,
 }) => {
-  // Available companies for Funds section (strictly excludes Contact: Ollin, Premium, Aman)
-  const allowedFundsCompanies = ['Ollin', 'Premium', 'Aman'];
+  // Companies of the Funds section: every company found in the data except Contact (so Fast track and any new company appear)
+  const allowedFundsCompanies = getFundsCompanies(records.map(r => r.company));
 
   // Type filter state for Financed vs Refunds comparison chart
   const [chart1Type, setChart1Type] = useState<'ALL' | 'default' | 'Request'>('ALL');

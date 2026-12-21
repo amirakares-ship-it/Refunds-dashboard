@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { getFundsCompanies } from '../../utils/companies';
 import { RefundRecord, ManualInputs } from '../../types';
 import { 
   calculateCompanyMonthlyMatrix, 
@@ -38,8 +39,9 @@ export const FundsVsRefundsTable: React.FC<FundsVsRefundsTableProps> = ({
   isLight = false,
   isFullscreen = false,
 }) => {
-  // Available companies on Funds page (Contact removed)
-  const availableCompanies = ['ALL', 'Ollin', 'Premium', 'Aman'];
+  // Available companies on the Funds page: every company except Contact (includes Fast track and new companies)
+  const fundsCompanyList = getFundsCompanies(records.map(r => r.company));
+  const availableCompanies = ['ALL', ...fundsCompanyList];
 
   // Local company & type filter states
   const [currentCompany, setCurrentCompany] = useState<string>(
@@ -63,7 +65,7 @@ export const FundsVsRefundsTable: React.FC<FundsVsRefundsTableProps> = ({
 
   // Calculate matrices for all companies if multi-company view is active (Contact removed)
   const allCompanyMatrices = useMemo(() => {
-    const companies = ['Ollin', 'Premium', 'Aman'];
+    const companies = fundsCompanyList;
     return companies.map(comp => ({
       company: comp,
       data: calculateCompanyMonthlyMatrix(records, manualInputs, comp, matrixType),

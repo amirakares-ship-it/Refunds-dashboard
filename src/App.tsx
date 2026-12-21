@@ -56,11 +56,23 @@ import { WaterfallChart } from './components/charts/WaterfallChart';
 import { FundsVsRefundsTable } from './components/charts/FundsVsRefundsTable';
 import { TenureDoubleBarChart } from './components/charts/TenureDoubleBarChart';
 import { YearlyComparisonChart } from './components/charts/YearlyComparisonChart';
+import { normalizeCompanyName, registerCompanies } from './utils/companies';
 import { DynamicChartRenderer } from './components/charts/DynamicChartRenderer';
 
 export default function App() {
   // Main Dataset State (initialized from localStorage if present, or raw csv)
-  const [records, setRecords] = useState<RefundRecord[]>(() => getInitialRecords());
+  const [rawRecords, setRecords] = useState<RefundRecord[]>(() => getInitialRecords());
+
+  // Company names are normalised (Fast track / Fastrack / ... -> "Fast track") and the list of companies found in the data
+  // is registered ONCE here, so every chart / table / filter shows every company (new ones appear on their own).
+  const records = useMemo(() => {
+    const normalized = rawRecords.map(r => {
+      const c = normalizeCompanyName(r.company);
+      return c && c !== r.company ? { ...r, company: c } : r;
+    });
+    registerCompanies(normalized);
+    return normalized;
+  }, [rawRecords]);
 
   // Automatically sync with the project's shared database on load
   useEffect(() => {

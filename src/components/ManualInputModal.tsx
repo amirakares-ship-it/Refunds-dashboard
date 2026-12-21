@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { getFundsCompanies } from '../utils/companies';
 import { X, Save, RotateCcw, Building2 } from 'lucide-react';
 import { ManualInputs } from '../types';
 
@@ -26,7 +27,7 @@ export const ManualInputModal: React.FC<ManualInputModalProps> = ({
   const [fundsMatrix, setFundsMatrix] = useState(manualInputs.financedFunds);
 
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'July', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const companies = ['Ollin', 'Premium', 'Aman'];
+  const companies = getFundsCompanies(); // every company except Contact (includes Fast track and new ones)
 
   const handleFundChange = (company: string, month: string, val: string) => {
     const num = parseFloat(val) || 0;
