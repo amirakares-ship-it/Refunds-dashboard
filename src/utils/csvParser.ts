@@ -1,4 +1,5 @@
 import Papa from 'papaparse';
+import { normalizeCompanyName } from './companies';
 import * as XLSX from 'xlsx';
 import { RefundRecord, RefundType, RefundStatus } from '../types';
 
@@ -39,7 +40,7 @@ export function mapRawRowsToRecords(rows: Record<string, any>[]): RefundRecord[]
     const rawNo = parseInt(getVal('No.', 'No', 'id', 'index'), 10);
     const no = isNaN(rawNo) ? idx + 1 : rawNo;
 
-    const company = String(getVal('Company', 'company') || 'Unknown').trim();
+    const company = normalizeCompanyName(String(getVal('Company', 'company') || 'Unknown')) || 'Unknown';
     const clientName = String(getVal('Client name', 'Client Name', 'Name', 'client_name') || '').trim();
     const nationalId = String(getVal('National ID', 'national_id', 'NationalID') || '').trim();
     const membershipId = String(getVal('Membership_ID', 'Membership ID', 'membership_id') || '').trim();

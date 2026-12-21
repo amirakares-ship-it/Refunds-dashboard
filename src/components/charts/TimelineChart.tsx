@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { RefundRecord } from '../../types';
 import { calculateCompanyTimeline, formatEGP, formatEGPFull } from '../../utils/dataProcessor';
 import { Maximize2, TrendingUp, Filter, Sigma, Building2 } from 'lucide-react';
+import { getCompanies, getCompanyColor } from '../../utils/companies';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend, CartesianGrid } from 'recharts';
 
 interface TimelineChartProps {
@@ -15,10 +16,6 @@ interface TimelineChartProps {
 }
 
 const COMPANY_COLORS: Record<string, string> = {
-  Ollin: '#3b82f6',
-  Premium: '#ec4899',
-  Aman: '#10b981',
-  Contact: '#f59e0b',
   Total: '#8b5cf6', // Distinct vibrant violet/purple for Consolidated Total Line
 };
 
@@ -140,7 +137,7 @@ export const TimelineChart: React.FC<TimelineChartProps> = ({
                 <span className="text-[11px] font-bold text-slate-500 px-1.5 flex items-center gap-1">
                   <Building2 className="w-3 h-3 text-slate-400" />
                 </span>
-                {['ALL', 'Ollin', 'Premium', 'Aman', 'Contact'].map((comp) => (
+                {['ALL', ...getCompanies(records.map(r => r.company))].map((comp) => (
                   <button
                     key={comp}
                     onClick={() => setChartCompanyFilter(comp)}
@@ -232,18 +229,11 @@ export const TimelineChart: React.FC<TimelineChartProps> = ({
               {/* Multi-Company Individual Lines when in Standard Breakdown Mode */}
               {!showTotalOnly && (
                 <>
-                  {(activeCompany === 'ALL' || activeCompany === 'Ollin') && (
-                    <Line type="monotone" dataKey="Ollin" name="Ollin" stroke={COMPANY_COLORS.Ollin} strokeWidth={2.5} dot={{ r: 4 }} activeDot={{ r: 6 }} />
-                  )}
-                  {(activeCompany === 'ALL' || activeCompany === 'Premium') && (
-                    <Line type="monotone" dataKey="Premium" name="Premium" stroke={COMPANY_COLORS.Premium} strokeWidth={2.5} dot={{ r: 4 }} activeDot={{ r: 6 }} />
-                  )}
-                  {(activeCompany === 'ALL' || activeCompany === 'Aman') && (
-                    <Line type="monotone" dataKey="Aman" name="Aman" stroke={COMPANY_COLORS.Aman} strokeWidth={2.5} dot={{ r: 4 }} activeDot={{ r: 6 }} />
-                  )}
-                  {(activeCompany === 'ALL' || activeCompany === 'Contact') && (
-                    <Line type="monotone" dataKey="Contact" name="Contact" stroke={COMPANY_COLORS.Contact} strokeWidth={2.5} dot={{ r: 4 }} activeDot={{ r: 6 }} />
-                  )}
+                  {getCompanies(records.map(r => r.company))
+                    .filter(c => activeCompany === 'ALL' || activeCompany === c)
+                    .map(c => (
+                      <Line key={c} type="monotone" dataKey={c} name={c} stroke={getCompanyColor(c)} strokeWidth={2.5} dot={{ r: 4 }} activeDot={{ r: 6 }} />
+                    ))}
                 </>
               )}
             </LineChart>

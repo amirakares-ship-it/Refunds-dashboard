@@ -1,3 +1,4 @@
+import { getCompanies, companyTone } from '../../utils/companies';
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { RefundRecord } from '../../types';
 import { calculateTenureDistribution, parseMonthAndYear } from '../../utils/dataProcessor';
@@ -137,35 +138,25 @@ export const TenureDoubleBarChart: React.FC<TenureDoubleBarChartProps> = ({
     }));
   }, [clusters]);
 
+  // Companies shown as columns (every company found in the data, e.g. Fast track)
+  const companyColumns = useMemo(() => getCompanies(records.map(r => r.company)), [records]);
+
   // Calculate Totals for Table Footer
   const totals = useMemo(() => {
-    return clusters.reduce(
-      (acc, item) => ({
-        ollinCount: acc.ollinCount + item.ollinCount,
-        premiumCount: acc.premiumCount + item.premiumCount,
-        amanCount: acc.amanCount + item.amanCount,
-        contactCount: acc.contactCount + item.contactCount,
-        defaultCount: acc.defaultCount + item.defaultCount,
-        requestCount: acc.requestCount + item.requestCount,
-        defaultAmount: acc.defaultAmount + item.defaultAmount,
-        requestAmount: acc.requestAmount + item.requestAmount,
-        totalCount: acc.totalCount + item.totalCount,
-        totalAmount: acc.totalAmount + item.totalAmount,
-      }),
-      {
-        ollinCount: 0,
-        premiumCount: 0,
-        amanCount: 0,
-        contactCount: 0,
-        defaultCount: 0,
-        requestCount: 0,
-        defaultAmount: 0,
-        requestAmount: 0,
-        totalCount: 0,
-        totalAmount: 0,
-      }
-    );
-  }, [clusters]);
+    const perCompany: Record<string, number> = {};
+    companyColumns.forEach(c => { perCompany[c] = 0; });
+    const acc = { defaultCount: 0, requestCount: 0, defaultAmount: 0, requestAmount: 0, totalCount: 0, totalAmount: 0 };
+    clusters.forEach(item => {
+      companyColumns.forEach(c => { perCompany[c] += item.companyCounts?.[c] || 0; });
+      acc.defaultCount += item.defaultCount;
+      acc.requestCount += item.requestCount;
+      acc.defaultAmount += item.defaultAmount;
+      acc.requestAmount += item.requestAmount;
+      acc.totalCount += item.totalCount;
+      acc.totalAmount += item.totalAmount;
+    });
+    return { ...acc, perCompany };
+  }, [clusters, companyColumns]);
 
   const hasActiveFilters = selectedCompany !== 'ALL' || selectedType !== 'ALL' || selectedAcceptanceMonths.length > 0;
   const chartHeightClass = isFullscreen ? 'h-[320px] sm:h-[350px] md:h-[380px]' : 'h-64 sm:h-72';
@@ -544,10 +535,10 @@ export const TenureDoubleBarChart: React.FC<TenureDoubleBarChartProps> = ({
 
                   {selectedCompany === 'ALL' ? (
                     <>
-                      <th className={`py-3.5 px-3 text-center whitespace-nowrap ${isLight ? 'text-blue-300' : 'text-blue-400'}`}>Ollin</th>
-                      <th className={`py-3.5 px-3 text-center whitespace-nowrap ${isLight ? 'text-pink-300' : 'text-pink-400'}`}>Premium</th>
-                      <th className={`py-3.5 px-3 text-center whitespace-nowrap ${isLight ? 'text-emerald-300' : 'text-emerald-400'}`}>Aman</th>
-                      <th className={`py-3.5 px-3 text-center whitespace-nowrap ${isLight ? 'text-amber-300' : 'text-amber-400'}`}>Contact</th>
+                      {companyColumns.map(c => {
+                        const t = companyTone(c, 'head', isLight);
+                        return <th key={c} className={`py-3.5 px-3 text-center whitespace-nowrap ${t.className}`} style={t.style}>{c}</th>;
+                      })}
                     </>
                   ) : (
                     <>
@@ -597,25 +588,14 @@ export const TenureDoubleBarChart: React.FC<TenureDoubleBarChartProps> = ({
 
                       {selectedCompany === 'ALL' ? (
                         <>
-                          {/* Ollin (Count) */}
-                          <td className="py-2.5 px-3 text-center tabular-nums text-blue-600 dark:text-blue-400 font-semibold">
-                            {formatNum(row.ollinCount)}
-                          </td>
-
-                          {/* Premium (Count) */}
-                          <td className="py-2.5 px-3 text-center tabular-nums text-pink-600 dark:text-pink-400 font-semibold">
-                            {formatNum(row.premiumCount)}
-                          </td>
-
-                          {/* Aman (Count) */}
-                          <td className="py-2.5 px-3 text-center tabular-nums text-emerald-600 dark:text-emerald-400 font-semibold">
-                            {formatNum(row.amanCount)}
-                          </td>
-
-                          {/* Contact (Count) */}
-                          <td className="py-2.5 px-3 text-center tabular-nums text-amber-600 dark:text-amber-400 font-semibold">
-                            {formatNum(row.contactCount)}
-                          </td>
+                          {companyColumns.map(c => {
+                            const t = companyTone(c, 'cell');
+                            return (
+                              <td key={c} className={`py-2.5 px-3 text-center tabular-nums font-semibold ${t.className}`} style={t.style}>
+                                {formatNum(row.companyCounts?.[c] || 0)}
+                              </td>
+                            );
+                          })}
                         </>
                       ) : (
                         <>
@@ -665,21 +645,14 @@ export const TenureDoubleBarChart: React.FC<TenureDoubleBarChartProps> = ({
 
                   {selectedCompany === 'ALL' ? (
                     <>
-                      <td className="py-3.5 px-3 text-center tabular-nums font-black text-blue-300">
-                        {formatNum(totals.ollinCount)}
-                      </td>
-
-                      <td className="py-3.5 px-3 text-center tabular-nums font-black text-pink-300">
-                        {formatNum(totals.premiumCount)}
-                      </td>
-
-                      <td className="py-3.5 px-3 text-center tabular-nums font-black text-emerald-300">
-                        {formatNum(totals.amanCount)}
-                      </td>
-
-                      <td className="py-3.5 px-3 text-center tabular-nums font-black text-amber-300">
-                        {formatNum(totals.contactCount)}
-                      </td>
+                      {companyColumns.map(c => {
+                        const t = companyTone(c, 'foot');
+                        return (
+                          <td key={c} className={`py-3.5 px-3 text-center tabular-nums font-black ${t.className}`} style={t.style}>
+                            {formatNum(totals.perCompany[c] || 0)}
+                          </td>
+                        );
+                      })}
                     </>
                   ) : (
                     <>
