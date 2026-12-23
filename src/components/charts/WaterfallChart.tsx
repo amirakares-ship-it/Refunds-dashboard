@@ -1,3 +1,4 @@
+import { getActiveYear } from '../../utils/activeYear';
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { RefundRecord } from '../../types';
 import { calculateAcceptanceYearWaterfall, parseMonthAndYear, MONTH_SHORT_NAMES } from '../../utils/dataProcessor';
@@ -115,7 +116,7 @@ export const WaterfallChart: React.FC<WaterfallChartProps> = ({
 
   const rawWaterfallData = useMemo(() => calculateAcceptanceYearWaterfall(filteredRecords), [filteredRecords]);
   const title = customTitle ?? 'Acceptance Year Refund Waterfall';
-  const description = customDescription ?? 'Breakdown by Acceptance Year (2021 - 2026)';
+  const description = customDescription?.replace('2026', String(getActiveYear())) ?? `Breakdown by Acceptance Year (2021 - ${getActiveYear()})`;
 
   // Enrich data with a guaranteed top marker (0.0001) so Recharts ALWAYS renders top label for every single year (including 2026)
   const waterfallData = useMemo(() => {
@@ -457,7 +458,7 @@ export const WaterfallChart: React.FC<WaterfallChartProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-mono text-xs sm:text-sm">
                 {waterfallData.map((row, idx) => {
-                  const is2026 = row.year === '2026';
+                  const is2026 = row.year === String(getActiveYear());
                   const rowBg = is2026
                     ? isLight
                       ? 'bg-amber-50/70 font-semibold'
@@ -557,7 +558,7 @@ export const WaterfallChart: React.FC<WaterfallChartProps> = ({
 
       {/* Clean Footer Bar */}
       <div className={`mt-2.5 pt-2 border-t text-[11px] flex flex-wrap items-center justify-between gap-2 ${isLight ? 'border-slate-200 text-slate-500' : 'border-slate-800 text-slate-400'}`}>
-        <span>Acceptance cohorts: 2021 – 2026</span>
+        <span>Acceptance cohorts: 2021 – {getActiveYear()}</span>
         <span className="font-semibold text-slate-600 dark:text-slate-300">
           Showing: {filteredRecords.length} records
         </span>

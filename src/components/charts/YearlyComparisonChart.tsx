@@ -17,6 +17,7 @@ import {
 interface YearlyComparisonChartProps {
   records: RefundRecord[];
   onExpandChart?: (chartId: string, title: string, desc?: string) => void;
+  currentYear: number;
   customTitle?: string;
   customDescription?: string;
   isLight?: boolean;
@@ -26,7 +27,7 @@ interface YearlyComparisonChartProps {
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /**
- * Safely resolves the Year (2025/2026) and Month Index (0..11) based strictly on Action Date
+ * Safely resolves the Year and Month Index (0..11) based strictly on Action Date
  */
 export function getRecordActionDateInfo(r: RefundRecord): { year: number; monthIdx: number } {
   // Priority: actionDate -> csDate -> requestDate -> requestMonth
@@ -37,7 +38,7 @@ export function getRecordActionDateInfo(r: RefundRecord): { year: number; monthI
   // 1. Try structured parse
   const parsed = parseMonthAndYear(targetDateStr);
   if (parsed) {
-    if (parsed.year && (parsed.year === 2025 || parsed.year === 2026)) {
+    if (parsed.year && parsed.year >= 2021 && parsed.year <= 2099) {
       resolvedYear = parsed.year;
     }
     if (parsed.monthIndex >= 1 && parsed.monthIndex <= 12) {
@@ -50,15 +51,15 @@ export function getRecordActionDateInfo(r: RefundRecord): { year: number; monthI
       resolvedMonthIdx = Math.max(0, Math.min(11, mIndices[0] - 1));
     }
     // 3. Extract 4-digit year if present in target date string
-    const match = String(targetDateStr).match(/\b(202[0-9])\b/);
+    const match = String(targetDateStr).match(/\b(20[2-9]\d)\b/);
     if (match) {
       resolvedYear = parseInt(match[1], 10);
     }
   }
 
-  // If actionDate specifically contains 2025 or 2026 in text/numbers
+  // If actionDate specifically contains a 4-digit year in text/numbers
   if (r.actionDate) {
-    const yrMatch = String(r.actionDate).match(/\b(202[4-9])\b/);
+    const yrMatch = String(r.actionDate).match(/\b(20[2-9]\d)\b/);
     if (yrMatch) {
       resolvedYear = parseInt(yrMatch[1], 10);
     }
@@ -86,82 +87,30 @@ function formatPerMillion(amount: number): string {
   return `${m.toFixed(3)}M`;
 }
 
-interface CustomBarLabelProps {
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
-  value?: number;
-  index?: number;
-  payload?: any;
-  year: 2025 | 2026;
-  metric: 'amount' | 'count';
-  isLight: boolean;
-  isFullscreen: boolean;
-  data?: any[];
-}
-
-const CustomBarLabel: React.FC<CustomBarLabelProps> = (props) => {
-  const { x = 0, y = 0, width = 0, value, payload, year, metric, isLight, isFullscreen, data, index } = props;
-  
-  let val: number | undefined = undefined;
-
-  // 1. Direct value from Recharts props
-  if (typeof value === 'number' && !isNaN(value)) {
-    val = value;
-  }
-  // 2. Or from props.payload
-  else if (payload) {
-    val = year === 2025 
-      ? (metric === 'amount' ? payload.amount2025 : payload.count2025)
-      : (metric === 'amount' ? payload.amount2026 : payload.count2026);
-  }
-  // 3. Or from data array at index
-  else if (data && typeof index === 'number' && data[index]) {
-    const row = data[index];
-    val = year === 2025 
-      ? (metric === 'amount' ? row.amount2025 : row.count2025)
-      : (metric === 'amount' ? row.amount2026 : row.count2026);
-  }
-
-  // If no value or 0, do not render label
-  if (val === undefined || val === null || val <= 0) return null;
-
-  const primaryColor = year === 2025 
-    ? (isLight ? '#0284c7' : '#38bdf8') 
-    : (isLight ? '#9333ea' : '#c084fc');
-
-  // Display Amount in Millions (e.g. 1.25M / 0.45M) OR Count (e.g. 84) based on active metric selection
-  const labelText = metric === 'amount' 
-    ? formatPerMillion(val) 
-    : val.toLocaleString();
-
-  const fontSize = isFullscreen ? 13 : 11.5;
-
-  return (
-    <text
-      x={x + width / 2}
-      y={y - 9}
-      textAnchor="middle"
-      fontFamily="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
-      fontSize={fontSize}
-      fontWeight={800}
-      fill={primaryColor}
-      style={{ pointerEvents: 'none' }}
-    >
-      {labelText}
-    </text>
-  );
-};
+/** Newest year first: purple, sky, amber */
+const YEAR_COLORS = [
+  { bar: '#a855f7', light: '#9333ea', dark: '#c084fc' },
+  { bar: '#0ea5e9', light: '#0284c7', dark: '#38bdf8' },
+  { bar: '#f59e0b', light: '#b45309', dark: '#fbbf24' },
+];
 
 export const YearlyComparisonChart: React.FC<YearlyComparisonChartProps> = ({
   records,
   onExpandChart,
   customTitle,
   customDescription,
+  currentYear,
   isLight = false,
   isFullscreen = false,
 }) => {
+  const [span, setSpan] = useState<2 | 3>(2);
+  const years = Array.from({ length: span }, (_, i) => currentYear - span + 1 + i);
+  const colorOf = (y: number) => YEAR_COLORS[currentYear - y];
+  const prevYear = currentYear - 1;
+  // A title saved with old years in it follows the data; a custom title is kept.
+  const title = !customTitle || /^Refunds Comparison/i.test(customTitle)
+    ? `Refunds Comparison: ${years.join(' VS ')}`
+    : customTitle;
   const [metric, setMetric] = useState<'amount' | 'count'>('amount');
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'default' | 'Request'>('ALL');
   const [companyFilter, setCompanyFilter] = useState<string>('ALL');
@@ -218,101 +167,40 @@ export const YearlyComparisonChart: React.FC<YearlyComparisonChartProps> = ({
     });
   }, [records, typeFilter, companyFilter]);
 
-  // Overall Year Totals based on Action Date
-  const yearStats = useMemo(() => {
-    let amt2025 = 0;
-    let count2025 = 0;
-    let amt2026 = 0;
-    let count2026 = 0;
-
-    validRecords.forEach(r => {
-      const { year: yr } = getRecordActionDateInfo(r);
-      if (yr === 2025) {
-        amt2025 += r.amount;
-        count2025 += 1;
-      } else if (yr === 2026) {
-        amt2026 += r.amount;
-        count2026 += 1;
-      }
-    });
-
-    const diffAmt = amt2026 - amt2025;
-    const pctAmt = amt2025 > 0 ? ((amt2026 - amt2025) / amt2025) * 100 : 0;
-
-    const diffCount = count2026 - count2025;
-    const pctCount = count2025 > 0 ? ((count2026 - count2025) / count2025) * 100 : 0;
-
-    return {
-      amt2025,
-      count2025,
-      amt2026,
-      count2026,
-      diffAmt,
-      pctAmt,
-      diffCount,
-      pctCount,
+  // Totals per year / month / company, based on Action Date. Keys: amount_<year>, count_<year>
+  const { totals, monthlyData, companyData } = useMemo(() => {
+    const empty = () => {
+      const row: Record<string, any> = {};
+      for (let y = currentYear - 2; y <= currentYear; y++) { row[`amount_${y}`] = 0; row[`count_${y}`] = 0; }
+      return row;
     };
-  }, [validRecords]);
-
-  // Monthly Comparison Data (Jan .. Dec) based on Action Date
-  const monthlyData = useMemo(() => {
-    const monthsMap: Record<number, { monthIdx: number; monthName: string; amount2025: number; count2025: number; amount2026: number; count2026: number }> = {};
-    for (let i = 0; i < 12; i++) {
-      monthsMap[i] = {
-        monthIdx: i,
-        monthName: MONTH_NAMES[i],
-        amount2025: 0,
-        count2025: 0,
-        amount2026: 0,
-        count2026: 0,
-      };
-    }
+    const totals = empty();
+    const monthly = MONTH_NAMES.map(monthName => ({ ...empty(), monthName }));
+    const byCompany = availableCompanies.map(company => ({ ...empty(), company }));
 
     validRecords.forEach(r => {
-      const { year: yr, monthIdx: mIdx } = getRecordActionDateInfo(r);
-
-      if (yr === 2025) {
-        monthsMap[mIdx].amount2025 += r.amount;
-        monthsMap[mIdx].count2025 += 1;
-      } else if (yr === 2026) {
-        monthsMap[mIdx].amount2026 += r.amount;
-        monthsMap[mIdx].count2026 += 1;
-      }
-    });
-
-    return Object.values(monthsMap);
-  }, [validRecords]);
-
-  // Company Comparison Data based on Action Date
-  const companyData = useMemo(() => {
-    return availableCompanies.map(comp => {
-      let amount2025 = 0;
-      let count2025 = 0;
-      let amount2026 = 0;
-      let count2026 = 0;
-
-      validRecords.forEach(r => {
-        if (r.company && r.company.toLowerCase() === comp.toLowerCase()) {
-          const { year: yr } = getRecordActionDateInfo(r);
-          if (yr === 2025) {
-            amount2025 += r.amount;
-            count2025 += 1;
-          } else if (yr === 2026) {
-            amount2026 += r.amount;
-            count2026 += 1;
-          }
-        }
+      const { year, monthIdx } = getRecordActionDateInfo(r);
+      if (year < currentYear - 2 || year > currentYear) return;
+      const comp = byCompany.find(c => c.company.toLowerCase() === (r.company || '').toLowerCase());
+      [totals, monthly[monthIdx], comp].forEach(row => {
+        if (!row) return;
+        row[`amount_${year}`] += r.amount;
+        row[`count_${year}`] += 1;
       });
-
-      return {
-        company: comp,
-        amount2025,
-        count2025,
-        amount2026,
-        count2026,
-      };
     });
-  }, [validRecords, availableCompanies]);
+
+    return { totals, monthlyData: monthly, companyData: byCompany };
+  }, [validRecords, availableCompanies, currentYear]);
+
+  // Newest year against the one before it
+  const change = (row: Record<string, any>, key: 'amount' | 'count') => {
+    const now = row[`${key}_${currentYear}`];
+    const before = row[`${key}_${prevYear}`];
+    const diff = now - before;
+    return { diff, pct: before > 0 ? (diff / before) * 100 : 0 };
+  };
+  const signed = (n: number, money: boolean) => `${n >= 0 ? '+' : '-'}${money ? formatEGP(Math.abs(n)) : Math.abs(n)}`;
+  const pctText = (p: number) => `${p >= 0 ? '+' : ''}${p.toFixed(1)}%`;
 
   const cardBg = isLight 
     ? 'bg-white border-slate-200 text-slate-900 shadow-sm' 
@@ -323,8 +211,6 @@ export const YearlyComparisonChart: React.FC<YearlyComparisonChartProps> = ({
 
   const currentChartData = viewMode === 'monthly' ? monthlyData : companyData;
   const xKey = viewMode === 'monthly' ? 'monthName' : 'company';
-  const yKey2025 = metric === 'amount' ? 'amount2025' : 'count2025';
-  const yKey2026 = metric === 'amount' ? 'amount2026' : 'count2026';
 
   const resetFilters = () => {
     setTypeFilter('ALL');
@@ -345,7 +231,7 @@ export const YearlyComparisonChart: React.FC<YearlyComparisonChartProps> = ({
             </div>
             <div>
               <h3 className="font-bold text-sm sm:text-base flex items-center gap-2">
-                {customTitle || 'Refunds Comparison: 2025 VS 2026'}
+                {title}
               </h3>
               <div className="flex items-center gap-1.5 mt-0.5">
                 <span className="text-[10px] sm:text-[11px] text-indigo-400 dark:text-indigo-300 font-medium flex items-center gap-1">
@@ -374,6 +260,16 @@ export const YearlyComparisonChart: React.FC<YearlyComparisonChartProps> = ({
               >
                 By Company
               </button>
+            </div>
+
+            {/* 2 or 3 years */}
+            <div className={`flex rounded-lg p-0.5 ${isLight ? 'bg-slate-200' : 'bg-slate-800'}`}>
+              {([2, 3] as const).map(n => (
+                <button key={n} onClick={() => setSpan(n)}
+                  className={`text-[11px] sm:text-xs px-2 sm:px-2.5 py-1 rounded-md transition-all cursor-pointer ${span === n ? activePill : 'text-slate-400'}`}>
+                  {n} Years
+                </button>
+              ))}
             </div>
 
             {/* Metric Toggle (Amount / Count) */}
@@ -503,7 +399,7 @@ export const YearlyComparisonChart: React.FC<YearlyComparisonChartProps> = ({
             {!isFullscreen && onExpandChart && (
               <button
                 id="btn-yearly-expand"
-                onClick={() => onExpandChart('yearly_comparison', customTitle || 'Refunds Comparison: 2025 VS 2026', customDescription)}
+                onClick={() => onExpandChart('yearly_comparison', title, customDescription)}
                 className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
                   isLight 
                     ? 'border-slate-300 hover:bg-slate-100 text-slate-600' 
@@ -518,70 +414,50 @@ export const YearlyComparisonChart: React.FC<YearlyComparisonChartProps> = ({
         </div>
 
         {/* Top Highlight Summary Strip */}
-        <div className={`grid grid-cols-1 sm:grid-cols-3 gap-2 ${isFullscreen ? 'mb-2 sm:mb-2.5' : 'mb-4'}`}>
-          {/* 2025 Total Card */}
-          <div className={`${isFullscreen ? 'p-2 sm:p-2.5' : 'p-2.5 sm:p-3'} rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-slate-800/40 border-slate-700/50'}`}>
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] sm:text-xs font-semibold text-sky-500 flex items-center gap-1">
-                <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-sky-500 inline-block"></span>
-                Total 2025
-              </span>
-              <span className={`text-[10px] sm:text-[11px] font-bold font-mono px-1.5 py-0.5 rounded ${isLight ? 'bg-sky-100 text-sky-800' : 'bg-sky-950/70 text-sky-300'}`}>
-                #{yearStats.count2025}
-              </span>
-            </div>
-            <div className={`${isFullscreen ? 'text-base sm:text-lg' : 'text-xl'} font-black text-sky-500 mt-0.5 tracking-tight`}>
-              {formatEGP(yearStats.amt2025)}
-            </div>
-            <div className={`text-[9px] sm:text-[10px] font-mono mt-0.5 ${subTextColor}`}>
-              {formatEGPFull(yearStats.amt2025)}
-            </div>
-          </div>
+        <div className={`grid grid-cols-1 gap-2 ${span === 3 ? 'sm:grid-cols-2 xl:grid-cols-4' : 'sm:grid-cols-3'} ${isFullscreen ? 'mb-2 sm:mb-2.5' : 'mb-4'}`}>
+          {years.map(y => {
+            const color = isLight ? colorOf(y).light : colorOf(y).dark;
+            return (
+              <div key={y} className={`p-2.5 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-slate-800/40 border-slate-700/50'}`}>
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] sm:text-xs font-semibold flex items-center gap-1" style={{ color }}>
+                    <span className="w-2 h-2 rounded-full inline-block" style={{ background: colorOf(y).bar }} />
+                    Total {y}
+                  </span>
+                  <span className="text-[11px] font-bold font-mono" style={{ color }}>#{totals[`count_${y}`]}</span>
+                </div>
+                <div className={`${isFullscreen ? 'text-base sm:text-lg' : 'text-xl'} font-black mt-0.5 tracking-tight`} style={{ color }}>
+                  {formatEGP(totals[`amount_${y}`])}
+                </div>
+                <div className={`text-[9px] sm:text-[10px] font-mono mt-0.5 ${subTextColor}`}>{formatEGPFull(totals[`amount_${y}`])}</div>
+              </div>
+            );
+          })}
 
-          {/* 2026 Total Card */}
-          <div className={`${isFullscreen ? 'p-2 sm:p-2.5' : 'p-2.5 sm:p-3'} rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-slate-800/40 border-slate-700/50'}`}>
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] sm:text-xs font-semibold text-purple-500 flex items-center gap-1">
-                <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-purple-500 inline-block"></span>
-                Total 2026
-              </span>
-              <span className={`text-[10px] sm:text-[11px] font-bold font-mono px-1.5 py-0.5 rounded ${isLight ? 'bg-purple-100 text-purple-800' : 'bg-purple-950/70 text-purple-300'}`}>
-                #{yearStats.count2026}
-              </span>
-            </div>
-            <div className={`${isFullscreen ? 'text-base sm:text-lg' : 'text-xl'} font-black text-purple-500 mt-0.5 tracking-tight`}>
-              {formatEGP(yearStats.amt2026)}
-            </div>
-            <div className={`text-[9px] sm:text-[10px] font-mono mt-0.5 ${subTextColor}`}>
-              {formatEGPFull(yearStats.amt2026)}
-            </div>
-          </div>
-
-          {/* Variance / Growth Card */}
-          <div className={`${isFullscreen ? 'p-2 sm:p-2.5' : 'p-2.5 sm:p-3'} rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-slate-800/40 border-slate-700/50'}`}>
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] sm:text-xs font-semibold text-slate-400">YoY Change</span>
-              <span className={`text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-md border flex items-center gap-1 shadow-xs ${
-                (metric === 'amount' ? yearStats.diffAmt : yearStats.diffCount) >= 0 
-                  ? 'bg-rose-500/15 text-rose-500 dark:text-rose-400 border-rose-500/30' 
-                  : 'bg-emerald-500/15 text-emerald-500 dark:text-emerald-400 border-emerald-500/30'
-              }`}>
-                {(metric === 'amount' ? yearStats.diffAmt : yearStats.diffCount) >= 0 ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
-                <span className="font-mono">{metric === 'amount' ? (yearStats.pctAmt >= 0 ? `+${yearStats.pctAmt.toFixed(1)}%` : `${yearStats.pctAmt.toFixed(1)}%`) : (yearStats.pctCount >= 0 ? `+${yearStats.pctCount.toFixed(1)}%` : `${yearStats.pctCount.toFixed(1)}%`)}</span>
-              </span>
-            </div>
-            <div className={`${isFullscreen ? 'text-base sm:text-lg' : 'text-xl'} font-black mt-1 tracking-tight ${(metric === 'amount' ? yearStats.diffAmt : yearStats.diffCount) >= 0 ? 'text-rose-500 dark:text-rose-400' : 'text-emerald-500 dark:text-emerald-400'}`}>
-              {metric === 'amount'
-                ? (yearStats.diffAmt >= 0 ? `+${formatEGP(yearStats.diffAmt)}` : `-${formatEGP(Math.abs(yearStats.diffAmt))}`)
-                : (yearStats.diffCount >= 0 ? `+${yearStats.diffCount}` : `${yearStats.diffCount}`)}
-            </div>
-            <div className={`text-[9px] sm:text-[10px] font-mono mt-0.5 ${subTextColor}`}>
-              {metric === 'amount' 
-                ? `Count: ${yearStats.diffCount >= 0 ? `+${yearStats.diffCount}` : yearStats.diffCount} (${yearStats.pctCount >= 0 ? `+${yearStats.pctCount.toFixed(1)}%` : `${yearStats.pctCount.toFixed(1)}%`})`
-                : `Amount: ${yearStats.diffAmt >= 0 ? `+${formatEGP(yearStats.diffAmt)}` : `-${formatEGP(Math.abs(yearStats.diffAmt))}`} (${yearStats.pctAmt >= 0 ? `+${yearStats.pctAmt.toFixed(1)}%` : `${yearStats.pctAmt.toFixed(1)}%`})`
-              }
-            </div>
-          </div>
+          {/* Variance: newest year vs the previous one */}
+          {(() => {
+            const main = change(totals, metric);
+            const other = change(totals, metric === 'amount' ? 'count' : 'amount');
+            const up = main.diff >= 0;
+            const tone = up ? 'text-rose-500' : 'text-emerald-500';
+            return (
+              <div className={`p-2.5 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-slate-800/40 border-slate-700/50'}`}>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] sm:text-xs font-semibold text-slate-400">{currentYear} vs {prevYear}</span>
+                  <span className={`text-[11px] font-bold font-mono flex items-center gap-0.5 ${tone}`}>
+                    {up ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
+                    {pctText(main.pct)}
+                  </span>
+                </div>
+                <div className={`${isFullscreen ? 'text-base sm:text-lg' : 'text-xl'} font-black mt-0.5 tracking-tight ${tone}`}>
+                  {signed(main.diff, metric === 'amount')}
+                </div>
+                <div className={`text-[9px] sm:text-[10px] font-mono mt-0.5 ${subTextColor}`}>
+                  {metric === 'amount' ? 'Count' : 'Amount'}: {signed(other.diff, metric !== 'amount')} ({pctText(other.pct)})
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         {/* Grouped Bar Chart */}
@@ -600,61 +476,27 @@ export const YearlyComparisonChart: React.FC<YearlyComparisonChartProps> = ({
                 tickFormatter={(val) => metric === 'amount' ? `${(val / 1000000).toFixed(1)}M` : `${val}`}
                 domain={[0, (dataMax: number) => Math.ceil(dataMax * 1.22)]}
               />
-              <Tooltip 
+              <Tooltip
                 content={({ active, payload, label }) => {
-                  if (active && payload && payload.length) {
-                    const d = payload[0].payload;
-                    const val2025 = metric === 'amount' ? d.amount2025 : d.count2025;
-                    const val2026 = metric === 'amount' ? d.amount2026 : d.count2026;
-                    
-                    const diffAmt = d.amount2026 - d.amount2025;
-                    const pctAmt = d.amount2025 > 0 ? ((d.amount2026 - d.amount2025) / d.amount2025) * 100 : (d.amount2026 > 0 ? 100 : 0);
-                    const diffCount = d.count2026 - d.count2025;
-                    const pctCount = d.count2025 > 0 ? ((d.count2026 - d.count2025) / d.count2025) * 100 : (d.count2026 > 0 ? 100 : 0);
-
-                    const diffVal = metric === 'amount' ? diffAmt : diffCount;
-                    const pctVal = metric === 'amount' ? pctAmt : pctCount;
-                    const isPositive = diffVal >= 0;
-                    const formattedDiff = metric === 'amount'
-                      ? (isPositive ? `+${formatEGP(diffAmt)}` : `-${formatEGP(Math.abs(diffAmt))}`)
-                      : (isPositive ? `+${diffCount}` : `${diffCount}`);
-                    const formattedPct = isPositive ? `(+${pctVal.toFixed(1)}%)` : `(${pctVal.toFixed(1)}%)`;
-
-                    return (
-                      <div className={`p-3 rounded-xl border shadow-xl text-xs font-sans ${
-                        isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-slate-900 border-slate-700 text-white'
-                      }`}>
-                        <div className="font-bold border-b border-slate-200 dark:border-slate-700 pb-1 mb-2">
-                          {label}
+                  if (!active || !payload?.length) return null;
+                  const d = payload[0].payload;
+                  const main = change(d, metric);
+                  return (
+                    <div className={`p-3 rounded-xl border shadow-xl text-xs space-y-1.5 ${
+                      isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-slate-900 border-slate-700 text-white'
+                    }`}>
+                      <div className="font-bold">{label}</div>
+                      {years.map(y => (
+                        <div key={y} className="flex justify-between gap-4">
+                          <span className="font-semibold" style={{ color: colorOf(y).bar }}>{y}:</span>
+                          <span className="font-mono font-bold">{formatEGPFull(d[`amount_${y}`])} (#{d[`count_${y}`]})</span>
                         </div>
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-4">
-                            <span className="flex items-center gap-1.5 text-sky-400 font-semibold">
-                              <span className="w-2.5 h-2.5 rounded-full bg-sky-500"></span> 2025:
-                            </span>
-                            <span className="font-mono font-bold">
-                              {metric === 'amount' ? formatEGPFull(val2025) : `#${val2025}`} ({metric === 'amount' ? `#${d.count2025}` : formatEGP(d.amount2025)})
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between gap-4">
-                            <span className="flex items-center gap-1.5 text-purple-400 font-semibold">
-                              <span className="w-2.5 h-2.5 rounded-full bg-purple-500"></span> 2026:
-                            </span>
-                            <span className="font-mono font-bold">
-                              {metric === 'amount' ? formatEGPFull(val2026) : `#${val2026}`} ({metric === 'amount' ? `#${d.count2026}` : formatEGP(d.amount2026)})
-                            </span>
-                          </div>
-                          <div className="border-t border-slate-200 dark:border-slate-700 pt-1.5 flex items-center justify-between gap-4 text-[11px]">
-                            <span className="text-slate-500 dark:text-slate-400 font-medium">Difference:</span>
-                            <span className={`font-mono font-bold ${isPositive ? 'text-rose-500 dark:text-rose-400' : 'text-emerald-500 dark:text-emerald-400'}`}>
-                              {formattedDiff} <span className="text-[10px] ml-0.5 font-semibold">{formattedPct}</span>
-                            </span>
-                          </div>
-                        </div>
+                      ))}
+                      <div className={`font-mono font-bold pt-1 ${main.diff >= 0 ? 'text-rose-500' : 'text-emerald-500'}`}>
+                        {currentYear} vs {prevYear}: {signed(main.diff, metric === 'amount')} ({pctText(main.pct)})
                       </div>
-                    );
-                  }
-                  return null;
+                    </div>
+                  );
                 }}
               />
               <Legend 
@@ -663,50 +505,16 @@ export const YearlyComparisonChart: React.FC<YearlyComparisonChartProps> = ({
                 wrapperStyle={{ paddingBottom: 6, fontSize: 11 }}
                 formatter={(value) => <span className={isLight ? 'text-slate-700' : 'text-slate-200'}>{value}</span>}
               />
-              <Bar 
-                dataKey={yKey2025} 
-                name="2025 Refunds" 
-                fill="#0ea5e9" 
-                radius={[4, 4, 0, 0]} 
-                maxBarSize={36}
-              >
-                <LabelList
-                  dataKey={yKey2025}
-                  position="top"
-                  content={(props: any) => (
-                    <CustomBarLabel
-                      {...props}
-                      year={2025}
-                      metric={metric}
-                      isLight={isLight}
-                      isFullscreen={isFullscreen}
-                      data={currentChartData}
-                    />
-                  )}
-                />
-              </Bar>
-              <Bar 
-                dataKey={yKey2026} 
-                name="2026 Refunds" 
-                fill="#a855f7" 
-                radius={[4, 4, 0, 0]} 
-                maxBarSize={36}
-              >
-                <LabelList
-                  dataKey={yKey2026}
-                  position="top"
-                  content={(props: any) => (
-                    <CustomBarLabel
-                      {...props}
-                      year={2026}
-                      metric={metric}
-                      isLight={isLight}
-                      isFullscreen={isFullscreen}
-                      data={currentChartData}
-                    />
-                  )}
-                />
-              </Bar>
+              {years.map(y => (
+                <Bar key={y} dataKey={`${metric}_${y}`} name={`${y} Refunds`} fill={colorOf(y).bar} radius={[4, 4, 0, 0]} maxBarSize={36}>
+                  <LabelList
+                    dataKey={`${metric}_${y}`}
+                    position="top"
+                    formatter={(v: any) => (Number(v) > 0 ? (metric === 'amount' ? formatPerMillion(Number(v)) : Number(v).toLocaleString()) : '')}
+                    style={{ fill: isLight ? colorOf(y).light : colorOf(y).dark, fontSize: span === 3 ? 9 : 11.5, fontWeight: 800 }}
+                  />
+                </Bar>
+              ))}
             </BarChart>
           </ResponsiveContainer>
         </div>
