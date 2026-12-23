@@ -1,6 +1,6 @@
 import React from 'react';
 import { KpiSummary, formatEGPFull, formatEGP } from '../utils/dataProcessor';
-import { AlertCircle, FileCheck, Layers } from 'lucide-react';
+import { AlertCircle, Banknote, FileCheck, Layers } from 'lucide-react';
 import { KpiCardConfig, DashboardCustomization } from '../types';
 
 interface KpiCardsProps {
@@ -8,9 +8,11 @@ interface KpiCardsProps {
   hasManualOverride?: boolean;
   configs?: Record<string, KpiCardConfig>;
   customization?: DashboardCustomization;
+  /** Present only in the "All" view */
+  cancellationCard?: { amount: number; count: number };
 }
 
-export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, configs, customization }) => {
+export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, configs, customization, cancellationCard }) => {
   const getCfg = (id: string, defaultTitle: string) => {
     if (!configs || !configs[id]) {
       return { id, title: defaultTitle, visible: true };
@@ -41,8 +43,11 @@ export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, configs, customization
   const labelColorStyle = customization?.kpiTitleColor ? { color: customization.kpiTitleColor } : undefined;
   const customValueStyle = customization?.kpiValueColor ? { color: customization.kpiValueColor } : undefined;
 
+  const combinedAmount = kpis.totalCombinedAmount + (cancellationCard?.amount || 0);
+  const combinedCount = kpis.totalCombinedCount + (cancellationCard?.count || 0);
+
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+    <div className={`grid grid-cols-1 gap-4 mb-6 ${cancellationCard ? 'md:grid-cols-2 lg:grid-cols-4' : 'md:grid-cols-3'}`}>
       
       {/* 1. Combined Refunds Card (Purple Theme) */}
       {cfgCombined.visible && (
@@ -56,19 +61,19 @@ export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, configs, customization
               <div className={`p-1 rounded-lg ${isLight ? 'bg-purple-100/80 text-purple-600' : 'bg-purple-950/60 text-purple-400'}`}>
                 <Layers className="w-3.5 h-3.5" />
               </div>
-              {cfgCombined.title}
+              {cancellationCard ? 'All Refunds' : cfgCombined.title}
             </span>
           </div>
           <div 
             className={`${customization?.kpiValueSize ? valueSizeClass : 'text-2xl'} font-black text-purple-600 dark:text-purple-400 tracking-tight`}
             style={customValueStyle}
           >
-            {formatEGP(kpis.totalCombinedAmount)}
+            {formatEGP(combinedAmount)}
           </div>
           <div className="flex items-center justify-between mt-2 text-[11px] font-mono pt-1.5 border-t border-slate-100 dark:border-slate-800/60">
-            <span className={subTextColor}>{formatEGPFull(kpis.totalCombinedAmount)}</span>
+            <span className={subTextColor}>{formatEGPFull(combinedAmount)}</span>
             <span className={`font-bold font-sans text-[10px] px-2 py-0.5 rounded-full border ${isLight ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-purple-950/50 text-purple-300 border-purple-800/50'}`}>
-              # {kpis.totalCombinedCount}
+              # {combinedCount}
             </span>
           </div>
         </div>
@@ -129,6 +134,31 @@ export const KpiCards: React.FC<KpiCardsProps> = ({ kpis, configs, customization
             <span className={subTextColor}>{formatEGPFull(kpis.requestAmount)}</span>
             <span className={`font-bold font-sans text-[10px] px-2 py-0.5 rounded-full border ${isLight ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-blue-950/50 text-blue-300 border-blue-800/50'}`}>
               # {kpis.requestCount}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* 4. Cancellation Requests ("All" view only) */}
+      {cancellationCard && (
+        <div id="kpi-cancellation-card" className={`${cardBg} rounded-2xl p-4 border transition-all relative overflow-hidden`}>
+          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-teal-500 to-emerald-500" />
+          <div className="mb-2">
+            <span className={`text-xs font-bold ${isLight ? 'text-slate-700' : 'text-slate-300'} flex items-center gap-1.5`} style={labelColorStyle}>
+              <div className={`p-1 rounded-lg ${isLight ? 'bg-teal-100/80 text-teal-600' : 'bg-teal-950/60 text-teal-400'}`}>
+                <Banknote className="w-3.5 h-3.5" />
+              </div>
+              Cancellation Requests
+            </span>
+            <div className={`text-[11px] font-semibold mt-0.5 ${subTextColor}`}>Other payment methods</div>
+          </div>
+          <div className={`${customization?.kpiValueSize ? valueSizeClass : 'text-2xl'} font-black text-teal-500 tracking-tight`} style={customValueStyle}>
+            {formatEGP(cancellationCard.amount)}
+          </div>
+          <div className="flex items-center justify-between mt-2 text-[11px] font-mono pt-1.5 border-t border-slate-100 dark:border-slate-800/60">
+            <span className={subTextColor}>{formatEGPFull(cancellationCard.amount)}</span>
+            <span className={`font-bold font-sans text-[10px] px-2 py-0.5 rounded-full border ${isLight ? 'bg-teal-50 text-teal-700 border-teal-200' : 'bg-teal-950/50 text-teal-300 border-teal-800/50'}`}>
+              # {cancellationCard.count}
             </span>
           </div>
         </div>

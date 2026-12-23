@@ -32,6 +32,8 @@ interface HeaderProps {
   onOpenPdfModal: () => void;
   onOpenManualInputs: () => void;
   availableMonths: string[];
+  availableYears: number[];
+  activeYear: number;
   isExporting?: boolean;
   isPresentationMode?: boolean;
   setIsPresentationMode?: React.Dispatch<React.SetStateAction<boolean>>;
@@ -49,6 +51,8 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenPdfModal,
   onOpenManualInputs,
   availableMonths,
+  availableYears,
+  activeYear,
   isExporting = false,
   isPresentationMode = true,
   setIsPresentationMode,
@@ -85,6 +89,7 @@ export const Header: React.FC<HeaderProps> = ({
   // Check if any filter is actively filtering
   const activeFilterCount = useMemo(() => {
     let count = 0;
+    if (filters.year !== 'ALL') count++;
     if (filters.company !== 'ALL') count++;
     if (filters.requestMonth !== 'ALL') count++;
     if (filters.type !== 'ALL') count++;
@@ -95,6 +100,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   const handleResetFilters = () => {
     setFilters({
+      year: 'ALL',
       company: 'ALL',
       requestMonth: 'ALL',
       type: 'ALL',
@@ -128,7 +134,7 @@ export const Header: React.FC<HeaderProps> = ({
                   className={`${titleSizeClass} font-bold tracking-tight flex items-center gap-2 text-slate-100 leading-tight`}
                   style={customization.headerTitleColor ? { color: customization.headerTitleColor } : undefined}
                 >
-                  {(customization.headerTitle && customization.headerTitle !== 'Membership Refunds') ? customization.headerTitle : 'Membership Refunds 2026'}
+                  {(customization.headerTitle && customization.headerTitle !== 'Membership Refunds') ? customization.headerTitle.replace(/\b20\d\d\b/, String(activeYear)) : `Membership Refunds ${activeYear}`}
                   <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 font-semibold border border-indigo-500/30">
                     Dashboard
                   </span>
@@ -258,6 +264,27 @@ export const Header: React.FC<HeaderProps> = ({
                   </div>
 
                   <div className="py-3 space-y-3.5">
+                    {/* Year Filter */}
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-amber-400" />
+                        Year:
+                      </label>
+                      <select
+                        value={String(activeYear)}
+                        onChange={(e) => setFilters(prev => ({
+                          ...prev,
+                          year: Number(e.target.value) === availableYears[0] ? 'ALL' : e.target.value,
+                          requestMonth: 'ALL',
+                        }))}
+                        className={`w-full px-3 py-2 rounded-xl border text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer ${
+                          filters.year !== 'ALL' ? 'bg-amber-600/20 text-amber-300 border-amber-500/50 font-bold' : 'bg-slate-800/90 border-slate-700 text-slate-200'
+                        }`}
+                      >
+                        {availableYears.map(y => <option key={y} value={String(y)} className="bg-slate-900 text-slate-200">{y}</option>)}
+                      </select>
+                    </div>
+
                     {/* Company Filter */}
                     <div className="space-y-1">
                       <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
