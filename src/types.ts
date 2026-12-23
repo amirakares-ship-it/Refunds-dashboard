@@ -47,6 +47,7 @@ export interface MonthlyFinancedFund {
 }
 
 export interface DashboardFilters {
+  year: string; // "ALL" = latest year in the sheet, or e.g. "2026"
   company: string; // "ALL" or specific company
   requestMonth: string; // "ALL" or YYYY-MM / Month name
   type: string; // "ALL", "default", "Request"

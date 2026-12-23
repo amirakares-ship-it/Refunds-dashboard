@@ -1,5 +1,8 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { Loader2, CheckCircle2, LayoutDashboard } from 'lucide-react';
+import { Loader2, CheckCircle2, LayoutDashboard, LayoutGrid } from 'lucide-react';
+import { setActiveYear } from './utils/activeYear';
+import { loadCancellations, loadLocalCancellations } from './utils/cancellationsStore';
+import { calculateCancellationKpis, recordsForYear } from './utils/cancellationsProcessor';
 import { 
   getInitialRecords, 
   saveRecordsToStorage, 
@@ -181,6 +184,7 @@ export default function App() {
 
   // Filters State
   const [filters, setFilters] = useState<DashboardFilters>({
+    year: 'ALL',
     company: 'ALL',
     requestMonth: 'ALL',
     type: 'ALL',
@@ -308,10 +312,10 @@ export default function App() {
         subtitle: 'تجميع الصفحات والجداول التنفيذية',
       });
       const pages = [
-        { id: 'pdf-page-all-refunds', title: '1. Main Dashboard (All Refunds for Financing Companies 2026)' },
-        { id: 'pdf-page-cs-work', title: '2. Customer Service Work Report 2026' },
-        { id: 'pdf-page-funds', title: '3. Monthly Funds & Matrix 2026' },
-        { id: 'pdf-page-finance', title: '4. Finance & Cash Liabilities 2026' },
+        { id: 'pdf-page-all-refunds', title: `1. Main Dashboard (${allRefundsTitle})` },
+        { id: 'pdf-page-cs-work', title: `2. Customer Service Work Report ${activeYear}` },
+        { id: 'pdf-page-funds', title: `3. Monthly Funds & Matrix ${activeYear}` },
+        { id: 'pdf-page-finance', title: `4. Finance & Cash Liabilities ${activeYear}` },
       ];
       const filename = `Refunds_Complete_4Page_Report_${filters.company}_${filters.requestMonth}.pdf`;
       await exportAllPagesPdf(pages, filename, isLight, (curr, total) => {
@@ -344,15 +348,24 @@ export default function App() {
     description: '',
   });
 
-  // 2026 Records: Filter base dataset for 2026 so entire dashboard operates exclusively on 2026
-  const records2026 = useMemo(() => {
-    return records.filter(r => (r.year || r.refundYear || 2026) === 2026);
+  // Years found in the sheet. The dashboard shows the latest one unless the Year filter says otherwise.
+  const availableYears = useMemo(() => {
+    const set = new Set<number>(records.map(r => r.year || r.refundYear || 2026));
+    return (set.size ? Array.from(set) : [new Date().getFullYear()]).sort((a, b) => b - a);
   }, [records]);
+  const activeYear = filters.year !== 'ALL' && availableYears.includes(Number(filters.year))
+    ? Number(filters.year)
+    : availableYears[0];
+  setActiveYear(activeYear);
 
-  // Extract unique available request months dynamically from 2026 dataset (Request Date column)
+  const yearRecords = useMemo(() => {
+    return records.filter(r => (r.year || r.refundYear || 2026) === activeYear);
+  }, [records, activeYear]);
+
+  // Extract unique available request months from the selected year (Request Date column)
   const availableMonths = useMemo(() => {
     const monthsSet = new Set<string>();
-    records2026.forEach(r => {
+    yearRecords.forEach(r => {
       const d = r.requestDate || r.requestMonth || '';
       const parsed = parseMonthAndYear(d);
       if (parsed) {
@@ -360,17 +373,69 @@ export default function App() {
       }
     });
     return Array.from(monthsSet);
-  }, [records2026]);
+  }, [yearRecords]);
 
-  // Filtered Dataset for Dashboard (Exclusively 2026)
+  // Filtered Dataset for Dashboard (selected year only)
   const filteredRecords = useMemo(() => {
-    return filterRecords(records2026, filters);
-  }, [records2026, filters]);
+    return filterRecords(yearRecords, filters);
+  }, [yearRecords, filters]);
 
-  // KPI Calculations (Calculated exclusively on 2026 filtered records)
+  // Manual inputs are kept per year. 2026 stays where it always was; other years are stored
+  // under "<year>::<company>" keys so a new year never shows last year's typed numbers.
+  const yearInputs = useMemo<ManualInputs>(() => {
+    if (activeYear === 2026) {
+      return {
+        ...manualInputs,
+        financedFunds: Object.fromEntries(Object.entries(manualInputs.financedFunds).filter(([k]) => !k.includes('::'))),
+      };
+    }
+    const prefix = `${activeYear}::`;
+    return {
+      manualTotalCancellationCount: manualInputs.financedFunds[`${prefix}__count`]?.value ?? null,
+      financedFunds: Object.fromEntries(
+        Object.entries(manualInputs.financedFunds)
+          .filter(([k]) => k.startsWith(prefix) && !k.endsWith('__count'))
+          .map(([k, v]) => [k.slice(prefix.length), v])
+      ),
+    };
+  }, [manualInputs, activeYear]);
+
+  const handleSetYearInputs: React.Dispatch<React.SetStateAction<ManualInputs>> = (value) => {
+    const next = typeof value === 'function' ? value(yearInputs) : value;
+    handleSetManualInputs(prev => {
+      const prefix = `${activeYear}::`;
+      const keep = Object.entries(prev.financedFunds).filter(([k]) =>
+        activeYear === 2026 ? k.includes('::') : !k.startsWith(prefix));
+      const own = Object.entries(next.financedFunds).map(([k, v]) =>
+        [activeYear === 2026 ? k : `${prefix}${k}`, v] as const);
+      const financedFunds = Object.fromEntries([...keep, ...own]) as ManualInputs['financedFunds'];
+      if (activeYear === 2026) {
+        return { manualTotalCancellationCount: next.manualTotalCancellationCount, financedFunds };
+      }
+      if (next.manualTotalCancellationCount !== null) {
+        financedFunds[`${prefix}__count`] = { value: next.manualTotalCancellationCount };
+      }
+      return { manualTotalCancellationCount: prev.manualTotalCancellationCount, financedFunds };
+    });
+  };
+
+  // KPI Calculations (selected year, filtered)
   const kpis = useMemo(() => {
-    return calculateKpis(filteredRecords, manualInputs);
-  }, [filteredRecords, manualInputs]);
+    return calculateKpis(filteredRecords, yearInputs);
+  }, [filteredRecords, yearInputs]);
+
+  // "All" view: adds the Cancellation Requests card (Remaining refunds from that page)
+  const [showAll, setShowAll] = useState(false);
+  const [cancellations, setCancellations] = useState(() => loadLocalCancellations().records);
+  useEffect(() => {
+    loadCancellations().then(s => setCancellations(s.records));
+  }, [activeSection, showAll]);
+  const cancellationCard = useMemo(() => {
+    if (!showAll) return undefined;
+    const k = calculateCancellationKpis(recordsForYear(cancellations, String(activeYear)));
+    return { amount: k.remainingRefund, count: k.remainingCount };
+  }, [showAll, cancellations, activeYear]);
+  const allRefundsTitle = showAll ? `All Refunds ${activeYear}` : `All Refunds for Financing Companies ${activeYear}`;
 
   // Handle Fullscreen Chart
   const handleOpenExpandChart = (chartId: string, title: string, description?: string) => {
@@ -396,6 +461,7 @@ export default function App() {
         financedFunds: initialFinancedFunds,
       });
       setFilters({
+        year: 'ALL',
         company: 'ALL',
         requestMonth: 'ALL',
         type: 'ALL',
@@ -423,6 +489,7 @@ export default function App() {
           <YearlyComparisonChart
             key={id}
             records={records}
+            currentYear={activeYear}
             onExpandChart={handleOpenExpandChart}
             customTitle={title}
             customDescription={description}
@@ -434,7 +501,7 @@ export default function App() {
           <RequestDonutChart
             key={id}
             records={filteredRecords}
-            manualTotalCancellations={manualInputs.manualTotalCancellationCount}
+            manualTotalCancellations={yearInputs.manualTotalCancellationCount}
             onExpandChart={handleOpenExpandChart}
             customTitle={title}
             customDescription={description}
@@ -490,7 +557,7 @@ export default function App() {
           <FundsVsRefundsTable
             key={id}
             records={filteredRecords}
-            manualInputs={manualInputs}
+            manualInputs={yearInputs}
             selectedCompany={filters.company}
             onOpenManualInputs={() => setIsManualInputOpen(true)}
             onExpandChart={handleOpenExpandChart}
@@ -556,6 +623,8 @@ export default function App() {
         onOpenPdfModal={() => setIsPdfModalOpen(true)}
         onOpenManualInputs={() => setIsManualInputOpen(true)}
         availableMonths={availableMonths}
+        availableYears={availableYears}
+        activeYear={activeYear}
         isExporting={exportStatus.isExporting}
         isPresentationMode={isPresentationMode}
         setIsPresentationMode={setIsPresentationMode}
@@ -586,15 +655,27 @@ export default function App() {
       {/* Header Banner */}
 {activeSection === 'all_refunds' && (
   <div className="bg-gradient-to-r from-indigo-950 via-slate-900 to-blue-950 text-white rounded-2xl p-6 shadow-xl border border-indigo-500/30">
-    <div className="flex items-center space-x-4">
+    <div className="flex items-center gap-4">
       <div className="w-12 h-12 rounded-xl bg-indigo-500/20 text-indigo-300 flex items-center justify-center border border-indigo-400/30 shadow-inner">
         <LayoutDashboard className="w-6 h-6" />
       </div>
       <div>
         <h2 className="text-xl font-extrabold flex items-center gap-2">
-          All Refunds for Financing Companies 2026
+          {allRefundsTitle}
         </h2>
       </div>
+      <button
+        type="button"
+        data-html2canvas-ignore
+        onClick={() => setShowAll(v => !v)}
+        aria-pressed={showAll}
+        title={showAll ? 'Back to Financing Companies' : 'Show all refunds'}
+        className={`ml-auto shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+          showAll ? 'bg-indigo-600 border-indigo-400 text-white' : 'bg-white/10 border-white/20 text-indigo-100 hover:bg-white/20'
+        }`}
+      >
+        <LayoutGrid className="w-4 h-4" /> All
+      </button>
     </div>
   </div>
 )}  
@@ -602,9 +683,10 @@ export default function App() {
         {activeSection === 'all_refunds' && (
           <KpiCards 
             kpis={kpis} 
-            hasManualOverride={manualInputs.manualTotalCancellationCount !== null} 
+            hasManualOverride={yearInputs.manualTotalCancellationCount !== null} 
             configs={customization.kpiConfigs}
             customization={customization}
+            cancellationCard={cancellationCard}
           />
         )}
 
@@ -628,7 +710,7 @@ export default function App() {
         {activeSection === 'funds' && (
           <FundsSection
             records={filteredRecords}
-            manualInputs={manualInputs}
+            manualInputs={yearInputs}
             selectedCompany={filters.company}
             onOpenManualInputs={() => setIsManualInputOpen(true)}
             onExpandChart={handleOpenExpandChart}
@@ -645,7 +727,7 @@ export default function App() {
         {activeSection === 'finance' && (
           <FinanceSection
             records={filteredRecords}
-            manualInputs={manualInputs}
+            manualInputs={yearInputs}
             selectedCompany={filters.company}
             onExpandChart={handleOpenExpandChart}
             isLight={isLight}
@@ -657,7 +739,7 @@ export default function App() {
       {/* Fullscreen Chart Modal */}
       <ChartModal modalState={modalState} onClose={handleCloseChartModal} isLight={isLight}>
         {modalState.chartId === 'yearly_comparison' && (
-          <YearlyComparisonChart records={records} onExpandChart={() => {}} isLight={isLight} isFullscreen={true} />
+          <YearlyComparisonChart records={records} currentYear={activeYear} onExpandChart={() => {}} isLight={isLight} isFullscreen={true} />
         )}
         {modalState.chartId === 'amount_type_donut' && (
           <AmountTypeDonutChart records={filteredRecords} onExpandChart={() => {}} isLight={isLight} isFullscreen={true} />
@@ -674,7 +756,7 @@ export default function App() {
         {modalState.chartId === 'funds_vs_refunds_table' && (
           <FundsVsRefundsTable
             records={filteredRecords}
-            manualInputs={manualInputs}
+            manualInputs={yearInputs}
             selectedCompany={filters.company}
             onOpenManualInputs={() => setIsManualInputOpen(true)}
             onExpandChart={() => {}}
@@ -692,10 +774,10 @@ export default function App() {
           <CSWorkSection records={filteredRecords} onExpandChart={() => {}} isLight={isLight} standaloneChartId={modalState.chartId} />
         )}
         {(modalState.chartId === 'funds_vs_refunds_barchart' || modalState.chartId === 'funds_distribution_pie') && (
-          <FundsSection records={filteredRecords} manualInputs={manualInputs} selectedCompany={filters.company} onOpenManualInputs={() => setIsManualInputOpen(true)} onExpandChart={() => {}} isLight={isLight} standaloneChartId={modalState.chartId} />
+          <FundsSection records={filteredRecords} manualInputs={yearInputs} selectedCompany={filters.company} onOpenManualInputs={() => setIsManualInputOpen(true)} onExpandChart={() => {}} isLight={isLight} standaloneChartId={modalState.chartId} />
         )}
         {(modalState.chartId === 'finance_company_exposure' || modalState.chartId === 'finance_cash_burn_trend' || modalState.chartId === 'finance_settlement_table' || modalState.chartId === 'finance_cheques_table') && (
-          <FinanceSection records={filteredRecords} manualInputs={manualInputs} selectedCompany={filters.company} onExpandChart={() => {}} isLight={isLight} standaloneChartId={modalState.chartId} />
+          <FinanceSection records={filteredRecords} manualInputs={yearInputs} selectedCompany={filters.company} onExpandChart={() => {}} isLight={isLight} standaloneChartId={modalState.chartId} />
         )}
         {!['yearly_comparison', 'request_donut', 'amount_type_donut', 'default_funnel', 'company_pie', 'company_timeline', 'acceptance_waterfall', 'funds_vs_refunds_table', 'tenure_double_bar', 'cs_company_breakdown', 'cs_company_donut', 'cs_company_metrics_table', 'cs_company_feedback_full', 'funds_vs_refunds_barchart', 'funds_distribution_pie', 'finance_company_exposure', 'finance_cash_burn_trend', 'finance_settlement_table', 'finance_cheques_table'].includes(modalState.chartId) && customization.chartConfigs.find(c => c.id === modalState.chartId) && (
           <DynamicChartRenderer
@@ -710,8 +792,8 @@ export default function App() {
       <ManualInputModal
         isOpen={isManualInputOpen}
         onClose={() => setIsManualInputOpen(false)}
-        manualInputs={manualInputs}
-        setManualInputs={handleSetManualInputs}
+        manualInputs={yearInputs}
+        setManualInputs={handleSetYearInputs}
         autoTotalCancellations={filteredRecords.filter(r => r.status.toLowerCase() === 'cancelled').length}
       />
 
@@ -768,9 +850,10 @@ export default function App() {
             </div>
             <KpiCards 
               kpis={kpis} 
-              hasManualOverride={manualInputs.manualTotalCancellationCount !== null} 
+              hasManualOverride={yearInputs.manualTotalCancellationCount !== null} 
               configs={customization.kpiConfigs}
               customization={customization}
+              cancellationCard={cancellationCard}
             />
             <div className="grid grid-cols-2 gap-6">
               {customization.chartConfigs.map(chart => renderChartById(chart))}
@@ -781,7 +864,7 @@ export default function App() {
           <div id="pdf-page-cs-work" className={`p-8 rounded-2xl space-y-6 ${isLight ? 'bg-slate-100 text-slate-900 border border-slate-300' : 'bg-slate-950 text-white border border-slate-800'}`}>
             <div className="border-b pb-4 border-slate-800 flex justify-between items-center">
               <div>
-                <h1 className="text-xl font-black text-cyan-400">2. Customer Service Work Report 2026</h1>
+                <h1 className="text-xl font-black text-cyan-400">2. Customer Service Work Report {activeYear}</h1>
                 <p className="text-xs text-slate-400">Default Member Outreach, Reachability Rates & Retained Memberships</p>
               </div>
               <div className="text-right text-xs text-slate-400 font-mono">
@@ -796,7 +879,7 @@ export default function App() {
           <div id="pdf-page-funds" className={`p-8 rounded-2xl space-y-6 ${isLight ? 'bg-slate-100 text-slate-900 border border-slate-300' : 'bg-slate-950 text-white border border-slate-800'}`}>
             <div className="border-b pb-4 border-slate-800 flex justify-between items-center">
               <div>
-                <h1 className="text-xl font-black text-emerald-400">3. Monthly Funds &amp; Financing Matrix 2026</h1>
+                <h1 className="text-xl font-black text-emerald-400">3. Monthly Funds &amp; Financing Matrix {activeYear}</h1>
                 <p className="text-xs text-slate-400">Financed Funds vs Refund Amount Comparison per Partner Company</p>
               </div>
               <div className="text-right text-xs text-slate-400 font-mono">
@@ -818,7 +901,7 @@ export default function App() {
           <div id="pdf-page-finance" className={`p-8 rounded-2xl space-y-6 ${isLight ? 'bg-slate-100 text-slate-900 border border-slate-300' : 'bg-slate-950 text-white border border-slate-800'}`}>
             <div className="border-b pb-4 border-slate-800 flex justify-between items-center">
               <div>
-                <h1 className="text-xl font-black text-amber-400">4. Finance & Cash Liabilities Overview 2026</h1>
+                <h1 className="text-xl font-black text-amber-400">4. Finance & Cash Liabilities Overview {activeYear}</h1>
                 <p className="text-xs text-slate-400">Cheque Pending Obligations, Cancelled Refunds & Audit Settlement Matrix</p>
               </div>
               <div className="text-right text-xs text-slate-400 font-mono">
