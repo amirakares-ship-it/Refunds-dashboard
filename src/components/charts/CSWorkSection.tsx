@@ -1,3 +1,4 @@
+import { getActiveYear } from '../../utils/activeYear';
 import React, { useMemo, useState } from 'react';
 import { getCompanyColor, BASE_COMPANIES, getCompanies } from '../../utils/companies';
 import { RefundRecord } from '../../types';
@@ -701,7 +702,7 @@ export const CSWorkSection: React.FC<CSWorkSectionProps> = ({ records, onExpandC
           </div>
           <div>
             <h2 className="text-xl font-extrabold flex items-center gap-2">
-              Customer Service Work Dashboard 2026
+              Customer Service Work Dashboard {getActiveYear()}
             </h2>
           </div>
         </div>

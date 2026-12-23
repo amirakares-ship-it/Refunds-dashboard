@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { getCompanies, BASE_COMPANIES } from '../utils/companies';
 import { 
   Building2, 
   Calendar, 
@@ -15,16 +16,14 @@ import {
   X,
   Check,
   Loader2,
-  Search
+  Ban
 } from 'lucide-react';
-import { DashboardFilters, DashboardCustomization, RefundRecord } from '../types';
-import { parseMonthAndYear, formatTableAmountFull } from '../utils/dataProcessor';
+import { DashboardFilters, DashboardCustomization } from '../types';
+import { parseMonthAndYear } from '../utils/dataProcessor';
 
 interface HeaderProps {
-  records: RefundRecord[];
-  filteredRecords: RefundRecord[];
-  activeSection: 'all_refunds' | 'cs_work' | 'funds' | 'finance';
-  setActiveSection: (sec: 'all_refunds' | 'cs_work' | 'funds' | 'finance') => void;
+  activeSection: 'all_refunds' | 'cs_work' | 'funds' | 'finance' | 'cancellations';
+  setActiveSection: (sec: 'all_refunds' | 'cs_work' | 'funds' | 'finance' | 'cancellations') => void;
   filters: DashboardFilters;
   setFilters: React.Dispatch<React.SetStateAction<DashboardFilters>>;
   customization: DashboardCustomization;
@@ -33,6 +32,8 @@ interface HeaderProps {
   onOpenPdfModal: () => void;
   onOpenManualInputs: () => void;
   availableMonths: string[];
+  availableYears: number[];
+  activeYear: number;
   isExporting?: boolean;
   isPresentationMode?: boolean;
   setIsPresentationMode?: React.Dispatch<React.SetStateAction<boolean>>;
@@ -40,8 +41,6 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({
-  records,
-  filteredRecords,
   activeSection,
   setActiveSection,
   filters,
@@ -52,6 +51,8 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenPdfModal,
   onOpenManualInputs,
   availableMonths,
+  availableYears,
+  activeYear,
   isExporting = false,
   isPresentationMode = true,
   setIsPresentationMode,
@@ -76,54 +77,6 @@ export const Header: React.FC<HeaderProps> = ({
     };
   }, [isFilterOpen]);
 
-  // Quick global search by client name or membership number
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const searchDropdownRef = useRef<HTMLDivElement>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (searchDropdownRef.current && !searchDropdownRef.current.contains(event.target as Node)) {
-        setIsSearchOpen(false);
-      }
-    };
-    if (isSearchOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-      searchInputRef.current?.focus();
-    }
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, [isSearchOpen]);
-
-  // Cheque Pending records whose Action Date is more than 60 days ago
-  // (same rule as the "Over 60 Days" aging card in Finance; reactive excluded).
-  // Uses the globally filtered records so it follows the active filters.
-  const overdueChequeCount = useMemo(() => {
-    const now = Date.now();
-    return filteredRecords.filter(r => {
-      if (r.reactive) return false;
-      if (!(r.status || '').toLowerCase().includes('cheque')) return false;
-      const t = r.actionDate ? new Date(r.actionDate).getTime() : NaN;
-      if (isNaN(t)) return false;
-      return Math.floor((now - t) / 86400000) > 60;
-    }).length;
-  }, [filteredRecords]);
-
-  const searchResults = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return [];
-    return records
-      .filter(r =>
-        (r.clientName || '').toLowerCase().includes(q) ||
-        (r.membershipId || '').toLowerCase().includes(q) ||
-        (r.nationalId || '').toLowerCase().includes(q) ||
-        (r.customerId || '').toLowerCase().includes(q)
-      )
-      .slice(0, 8);
-  }, [records, searchQuery]);
-
   // Months list showing up to Aug by default, plus any month that exists in the dataset
   const displayedMonths = useMemo(() => {
     const baseMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug'];
@@ -136,6 +89,7 @@ export const Header: React.FC<HeaderProps> = ({
   // Check if any filter is actively filtering
   const activeFilterCount = useMemo(() => {
     let count = 0;
+    if (filters.year !== 'ALL') count++;
     if (filters.company !== 'ALL') count++;
     if (filters.requestMonth !== 'ALL') count++;
     if (filters.type !== 'ALL') count++;
@@ -146,6 +100,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   const handleResetFilters = () => {
     setFilters({
+      year: 'ALL',
       company: 'ALL',
       requestMonth: 'ALL',
       type: 'ALL',
@@ -179,7 +134,7 @@ export const Header: React.FC<HeaderProps> = ({
                   className={`${titleSizeClass} font-bold tracking-tight flex items-center gap-2 text-slate-100 leading-tight`}
                   style={customization.headerTitleColor ? { color: customization.headerTitleColor } : undefined}
                 >
-                  {(customization.headerTitle && customization.headerTitle !== 'Membership Refunds') ? customization.headerTitle : 'Membership Refunds 2026'}
+                  {(customization.headerTitle && customization.headerTitle !== 'Membership Refunds') ? customization.headerTitle.replace(/\b20\d\d\b/, String(activeYear)) : `Membership Refunds ${activeYear}`}
                   <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 font-semibold border border-indigo-500/30">
                     Dashboard
                   </span>
@@ -238,82 +193,27 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <DollarSign className="w-3.5 h-3.5 text-amber-400" />
                 Finance
-                {overdueChequeCount > 0 && (
-                  <span
-                    title={`${overdueChequeCount} cheques pending for more than 60 days (follows active filters)`}
-                    className="ml-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center shadow-sm shadow-rose-600/40 animate-pulse"
-                  >
-                    {overdueChequeCount}
-                  </span>
-                )}
+              </button>
+              <button
+                onClick={() => setActiveSection('cancellations')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  activeSection === 'cancellations'
+                    ? 'bg-rose-600 text-white shadow-sm shadow-rose-600/30'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
+                }`}
+              >
+                <Ban className="w-3.5 h-3.5 text-rose-300" />
+                Cancellation Requests
               </button>
             </div>
           </div>
 
           {/* Right Action Tools: Filter Icon Popup & Admin Edit */}
           <div className="flex items-center gap-2.5">
-
-            {/* Quick Global Search by Client Name or Membership Number */}
-            <div className="relative" ref={searchDropdownRef}>
-              <button
-                onClick={() => setIsSearchOpen(!isSearchOpen)}
-                className={`relative flex items-center justify-center w-9 h-9 rounded-xl border transition-all cursor-pointer shadow-xs ${
-                  isSearchOpen
-                    ? 'bg-indigo-600 border-indigo-500 text-white'
-                    : 'bg-slate-800/80 border-slate-700/70 text-slate-300 hover:bg-slate-700/60'
-                }`}
-                title="Search by client or membership number"
-              >
-                <Search className="w-4 h-4" />
-              </button>
-
-              {isSearchOpen && (
-                <div className="absolute top-full mt-2 right-0 w-80 sm:w-96 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-50 overflow-hidden">
-                  <div className="p-2.5 border-b border-slate-800">
-                    <div className="relative">
-                      <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        ref={searchInputRef}
-                        type="text"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Client name or membership number..."
-                        className="w-full bg-slate-800 border border-slate-700 rounded-lg pl-8 pr-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-indigo-500"
-                      />
-                    </div>
-                  </div>
-                  <div className="max-h-80 overflow-y-auto">
-                    {searchQuery.trim() === '' && (
-                      <p className="text-[11px] text-slate-500 text-center py-6 px-4">
-                        Start typing a client name or membership number to search across all records.
-                      </p>
-                    )}
-                    {searchQuery.trim() !== '' && searchResults.length === 0 && (
-                      <p className="text-[11px] text-slate-500 text-center py-6 px-4">
-                        No matching records found.
-                      </p>
-                    )}
-                    {searchResults.map((r, idx) => (
-                      <div key={`${r.no}-${idx}`} className="px-3.5 py-2.5 border-b border-slate-800/70 last:border-b-0 hover:bg-slate-800/60">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-white truncate">{r.clientName || '-'}</span>
-                          <span className="text-[10px] font-bold text-amber-400 shrink-0">{formatTableAmountFull(r.amount)}</span>
-                        </div>
-                        <div className="flex items-center gap-2 mt-1 text-[10px] text-slate-400">
-                          <span className="font-mono">#{r.membershipId || '-'}</span>
-                          <span>•</span>
-                          <span className="text-blue-400 font-semibold">{r.company}</span>
-                          <span>•</span>
-                          <span>{r.status || '-'}</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Global Filter Icon Button (Opens on click) */}
+            {activeSection === 'cancellations' && <div id="cancellation-filter-slot" />}
+            
+            {/* Global Filter Icon Button (Opens on click) — hidden on the Cancellation Requests page, which has its own filters */}
+            {activeSection !== 'cancellations' && (
             <div className="relative" ref={filterDropdownRef}>
               <button
                 onClick={() => setIsFilterOpen(!isFilterOpen)}
@@ -364,6 +264,27 @@ export const Header: React.FC<HeaderProps> = ({
                   </div>
 
                   <div className="py-3 space-y-3.5">
+                    {/* Year Filter */}
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-amber-400" />
+                        Year:
+                      </label>
+                      <select
+                        value={String(activeYear)}
+                        onChange={(e) => setFilters(prev => ({
+                          ...prev,
+                          year: Number(e.target.value) === availableYears[0] ? 'ALL' : e.target.value,
+                          requestMonth: 'ALL',
+                        }))}
+                        className={`w-full px-3 py-2 rounded-xl border text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer ${
+                          filters.year !== 'ALL' ? 'bg-amber-600/20 text-amber-300 border-amber-500/50 font-bold' : 'bg-slate-800/90 border-slate-700 text-slate-200'
+                        }`}
+                      >
+                        {availableYears.map(y => <option key={y} value={String(y)} className="bg-slate-900 text-slate-200">{y}</option>)}
+                      </select>
+                    </div>
+
                     {/* Company Filter */}
                     <div className="space-y-1">
                       <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
@@ -384,6 +305,7 @@ export const Header: React.FC<HeaderProps> = ({
                         <option value="Premium" className="bg-slate-900 text-cyan-400 font-bold">Premium</option>
                         <option value="Aman" className="bg-slate-900 text-amber-400 font-bold">Aman</option>
                         <option value="Contact" className="bg-slate-900 text-purple-400 font-bold">Contact</option>
+                        {getCompanies().filter(c => !BASE_COMPANIES.includes(c)).map(c => <option key={c} value={c} className="bg-slate-900 text-sky-400 font-bold">{c}</option>)}
                       </select>
                     </div>
 
@@ -472,11 +394,12 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
               )}
             </div>
+            )}
 
             {/* Export & Actions Toolbar */}
             <div className="flex items-center gap-2">
               {/* Management & Export Tools (Inputs, Upload, PDF) - All Hidden in Presentation Mode */}
-              {!isPresentationMode && (
+              {!isPresentationMode && activeSection !== 'cancellations' && (
                 <div className="flex items-center gap-2 animate-fadeIn">
                   {/* Manual Inputs Trigger */}
                   <button

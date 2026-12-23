@@ -1,3 +1,4 @@
+import { getActiveYear } from '../utils/activeYear';
 import React, { useState, useMemo } from 'react';
 import { getCompanies, BASE_COMPANIES } from '../utils/companies';
 import { RefundRecord, DashboardCustomization, ChartConfig, KpiCardConfig } from '../types';
@@ -147,8 +148,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       acceptanceYear: newRecord.acceptanceYear || 2025,
       amount: newRecord.amount || 0,
       type: newRecord.type || 'default',
-      requestDate: newRecord.requestDate || '2026-01-01',
-      requestMonth: newRecord.requestMonth || '2026-01',
+      requestDate: newRecord.requestDate || `${getActiveYear()}-01-01`,
+      requestMonth: newRecord.requestMonth || `${getActiveYear()}-01`,
+      year: getActiveYear(),
+      refundYear: getActiveYear(),
       sendDate: newRecord.sendDate || '',
       csFeedback: newRecord.csFeedback || '',
       feedbackCategory: newRecord.feedbackCategory || '',

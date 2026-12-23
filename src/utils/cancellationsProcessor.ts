@@ -370,6 +370,16 @@ export function egpRefundAmount(r: CancellationRecord): number {
 }
 
 export const yearOf = (iso: string): string => (iso ? iso.slice(0, 4) : '');
+
+/** Latest approval year in the sheet ('' when no row has an approval date). */
+export const latestCancellationYear = (records: CancellationRecord[]): string =>
+  records.reduce((max, r) => (yearOf(r.approvalDate) > max ? yearOf(r.approvalDate) : max), '');
+
+/** Rows of one approval year. Rows not approved yet count with the latest year. */
+export const recordsForYear = (records: CancellationRecord[], year: string): CancellationRecord[] => {
+  const latest = latestCancellationYear(records);
+  return records.filter(r => (yearOf(r.approvalDate) || latest) === year);
+};
 export const monthOf = (iso: string): string => (iso ? iso.slice(0, 7) : '');
 const label = (s: string) => s || UNSPECIFIED;
 

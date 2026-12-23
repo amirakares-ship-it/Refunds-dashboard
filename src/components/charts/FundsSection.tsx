@@ -1,3 +1,4 @@
+import { getActiveYear } from '../../utils/activeYear';
 import React, { useMemo, useState } from 'react';
 import { getFundsCompanies } from '../../utils/companies';
 import { RefundRecord, ManualInputs } from '../../types';
@@ -350,7 +351,7 @@ export const FundsSection: React.FC<FundsSectionProps> = ({
             <div>
               <div className="flex items-center gap-2.5 flex-wrap">
                 <h2 className="text-xl font-extrabold flex items-center gap-2">
-                  Funds &amp; Financial Allocations 2026
+                  Funds &amp; Financial Allocations {getActiveYear()}
                 </h2>
               </div>
             </div>

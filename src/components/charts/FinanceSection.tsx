@@ -1,3 +1,4 @@
+import { getActiveYear } from '../../utils/activeYear';
 import React, { useMemo, useState } from 'react';
 import { RefundRecord, ManualInputs } from '../../types';
 import { formatEGP, formatEGPFull, formatTableAmount, formatTableAmountFull, formatMonthLabel, parseMonthAndYear } from '../../utils/dataProcessor';
@@ -604,7 +605,7 @@ export const FinanceSection: React.FC<FinanceSectionProps> = ({
             </div>
             <div>
               <h2 className="text-xl font-extrabold flex items-center gap-2">
-                Finance & Cash Liabilities Overview 2026
+                Finance & Cash Liabilities Overview {getActiveYear()}
               </h2>
               <p className="text-xs text-slate-300 mt-0.5">
                 Financial obligations, cheque disbursements, monthly cash burn rate, and audit breakdown.

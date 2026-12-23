@@ -1,8 +1,8 @@
+import { getActiveYear } from '../../utils/activeYear';
 import React, { useMemo, useState } from 'react';
 import { RefundRecord, ManualInputs } from '../../types';
 import { formatEGP, formatEGPFull, formatTableAmount, formatTableAmountFull, formatMonthLabel, parseMonthAndYear } from '../../utils/dataProcessor';
-import { DollarSign, CreditCard, Clock, CheckCircle2, TrendingUp, ShieldAlert, BarChart3, PieChart as PieIcon, FileSpreadsheet, Building2, Maximize2, Filter, Eye, EyeOff, Download } from 'lucide-react';
-import { exportTableToExcel } from '../../utils/exportUtils';
+import { DollarSign, CreditCard, Clock, CheckCircle2, TrendingUp, ShieldAlert, BarChart3, PieChart as PieIcon, FileSpreadsheet, Building2, Maximize2, Filter, Eye, EyeOff } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend, PieChart, Pie, Cell, AreaChart, Area, LabelList } from 'recharts';
 
 interface FinanceSectionProps {
@@ -28,7 +28,7 @@ export const FinanceSection: React.FC<FinanceSectionProps> = ({
   const [tableType, setTableType] = useState<'ALL' | 'default' | 'Request'>('ALL');
 
   // Raw Records Explorer table — hidden by default, own Company/Type/Status filters
-  const [isRawTableVisible, setIsRawTableVisible] = useState(false);
+  const [isRawTableVisible, setIsRawTableVisible] = useState(true);
   const [rawFilterCompany, setRawFilterCompany] = useState('ALL');
   const [rawFilterType, setRawFilterType] = useState<'ALL' | 'default' | 'Request'>('ALL');
   const [rawFilterStatus, setRawFilterStatus] = useState('Cheque pending');
@@ -195,17 +195,6 @@ export const FinanceSection: React.FC<FinanceSectionProps> = ({
       return a.type.localeCompare(b.type);
     });
   }, [rawFilteredRecords]);
-
-  const handleExportChequesExcel = () => {
-    const rows = rawGroupedByDate.map(g => ({
-      'Company': g.company,
-      'Action Date': g.date,
-      'Type': g.type,
-      'Records': g.count,
-      'Total Amount': g.total,
-    }));
-    exportTableToExcel(rows, 'Cheques_Export.xlsx', 'Cheques');
-  };
 
   const rawGrandTotal = useMemo(() => rawGroupedByDate.reduce((sum, g) => sum + g.total, 0), [rawGroupedByDate]);
   const rawGrandCount = useMemo(() => rawGroupedByDate.reduce((sum, g) => sum + g.count, 0), [rawGroupedByDate]);
@@ -492,17 +481,6 @@ export const FinanceSection: React.FC<FinanceSectionProps> = ({
                 <option key={s} value={s}>{s}</option>
               ))}
             </select>
-            <button
-              onClick={handleExportChequesExcel}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-                isLight
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                  : 'bg-emerald-950/40 text-emerald-300 border-emerald-900 hover:bg-emerald-950/70'
-              }`}
-            >
-              <Download className="w-3.5 h-3.5" />
-              Export Excel
-            </button>
           </div>
         </div>
 
@@ -627,7 +605,7 @@ export const FinanceSection: React.FC<FinanceSectionProps> = ({
             </div>
             <div>
               <h2 className="text-xl font-extrabold flex items-center gap-2">
-                Finance & Cash Liabilities Overview 2026
+                Finance & Cash Liabilities Overview {getActiveYear()}
               </h2>
               <p className="text-xs text-slate-300 mt-0.5">
                 Financial obligations, cheque disbursements, monthly cash burn rate, and audit breakdown.
@@ -1060,19 +1038,7 @@ export const FinanceSection: React.FC<FinanceSectionProps> = ({
                 ))}
               </select>
 
-              <button
-                onClick={handleExportChequesExcel}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer ml-auto ${
-                  isLight
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                    : 'bg-emerald-950/40 text-emerald-300 border-emerald-900 hover:bg-emerald-950/70'
-                }`}
-              >
-                <Download className="w-3.5 h-3.5" />
-                Export Excel
-              </button>
-
-              <span className={`text-[11px] font-semibold ${subTextColor}`}>
+              <span className={`text-[11px] font-semibold ml-auto ${subTextColor}`}>
                 {rawFilteredRecords.length} records
               </span>
             </div>

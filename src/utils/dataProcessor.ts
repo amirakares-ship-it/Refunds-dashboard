@@ -1,3 +1,4 @@
+import { getActiveYear } from './activeYear';
 import { RefundRecord, DashboardFilters, ManualInputs } from '../types';
 import { getCompanies, getFundsCompanies, getCompanyColor, companyAmountKey, companyCountKey, normalizeCompanyName, BASE_COMPANIES } from './companies';
 
@@ -549,7 +550,7 @@ export function calculateCompanyTimeline(records: RefundRecord[]) {
 // 6. Waterfall Chart (Acceptance Year, strictly Cancelled & Cheque pending, excluding Reactive)
 export function calculateAcceptanceYearWaterfall(records: RefundRecord[]) {
   const companies = getCompanies(records.map(r => r.company));
-  const baseYears = [2021, 2022, 2023, 2024, 2025, 2026];
+  const baseYears = Array.from({ length: Math.max(1, getActiveYear() - 2020) }, (_, i) => 2021 + i);
   const yearMap: Record<number, Record<string, { amount: number; count: number }>> = {};
   const emptyYear = () => {
     const y: Record<string, { amount: number; count: number }> = {};
