@@ -24,7 +24,7 @@ export function parseExcelToRecords(fileBuffer: ArrayBuffer): RefundRecord[] {
 export function mapRawRowsToRecords(rows: Record<string, any>[]): RefundRecord[] {
   const normalizeKey = (k: string) => k.toLowerCase().replace(/[^a-z0-9\u0600-\u06FF]/g, '');
 
-  return rows.map((row, idx) => {
+  const parsedRecords: RefundRecord[] = rows.map((row, idx) => {
     const getVal = (...keys: string[]) => {
       for (const k of keys) {
         if (row[k] !== undefined && row[k] !== null) return row[k];
@@ -232,7 +232,6 @@ export function mapRawRowsToRecords(rows: Record<string, any>[]): RefundRecord[]
         if (match) refundYearNum = parseInt(match[1], 10);
       }
       if (!refundYearNum) {
-        refundYearNum = 2026; // Default active dataset year
       }
     }
 
@@ -267,4 +266,8 @@ export function mapRawRowsToRecords(rows: Record<string, any>[]): RefundRecord[]
       refundYear: refundYearNum,
     };
   });
+
+  // Rows with no year information belong to the sheet's latest year.
+  const latest = parsedRecords.reduce((max, r) => Math.max(max, r.year || 0), 0) || new Date().getFullYear();
+  return parsedRecords.map(r => (r.year ? r : { ...r, year: latest, refundYear: latest }));
 }
